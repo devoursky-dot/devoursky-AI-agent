@@ -147,7 +147,7 @@
 
     const REPO = "devoursky-dot/devoursky-AI-agent";
     const ALLOWED_EMAIL = "devoursky@gmail.com";
-    const ADMIN_HASH = "15a7274356a34fc22820f5a8dbfdef63843051fff087f352e56b4056f6e887f4";
+    const ADMIN_HASH = "1a6aef426b05d5caa6f5e247c9dd2f14572263c45162ad30224b1bccd1eb3dcb";
     const PS_INSTALL = `$rel = Invoke-RestMethod 'https://api.github.com/repos/${REPO}/releases/latest'\n$zip = ($rel.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1).browser_download_url\nInvoke-WebRequest -Uri $zip -OutFile "$env:TEMP\\devoursky_ai_agent.zip"\nExpand-Archive -Path "$env:TEMP\\devoursky_ai_agent.zip" -DestinationPath 'C:\\' -Force\n& 'C:\\AI-agent\\install.ps1'`;
 
     const app = initializeApp({
@@ -196,7 +196,7 @@
     function renderMemories() {
       const q = document.getElementById("memSearch").value.trim().toLowerCase();
       const items = allMemories.filter(m => {
-        if (activeCat !== "all" && (m.category || "knowledge") !== activeCat) return false;
+        const cat = (m.category || "knowledge").toLowerCase(); if (activeCat !== "all" && !(cat === activeCat || (activeCat === "chat" && cat.startsWith("chat")))) return false;
         if (!q) return true;
         return (m.title + " " + m.content + " " + m.source_pc).toLowerCase().includes(q);
       });
