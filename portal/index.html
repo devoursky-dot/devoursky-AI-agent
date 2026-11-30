@@ -149,7 +149,7 @@
     const REPO = "devoursky-dot/devoursky-AI-agent";
     const ALLOWED_EMAIL = "devoursky@gmail.com";
     const ADMIN_HASH = "1a6aef426b05d5caa6f5e247c9dd2f14572263c45162ad30224b1bccd1eb3dcb";
-    const PS_INSTALL = `$rel = Invoke-RestMethod 'https://api.github.com/repos/${REPO}/releases/latest'\n$zip = ($rel.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1).browser_download_url\nInvoke-WebRequest -Uri $zip -OutFile "$env:TEMP\\devoursky_ai_agent.zip"\nExpand-Archive -Path "$env:TEMP\\devoursky_ai_agent.zip" -DestinationPath 'C:\\' -Force\n& 'C:\\AI-agent\\install.ps1'`;
+    const PS_INSTALL = `Write-Host '최신 배포본 조회 중...' -ForegroundColor Cyan; $rel = Invoke-RestMethod 'https://api.github.com/repos/${REPO}/releases/latest' -Headers @{'User-Agent'='devoursky-installer'}; $zip = ($rel.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1).browser_download_url; Write-Host '다운로드 중...' -ForegroundColor Cyan; Invoke-WebRequest -Uri $zip -OutFile "$env:TEMP\\devoursky_ai_agent.zip"; Write-Host 'C:\\AI-agent 압축 해제 중...' -ForegroundColor Cyan; Expand-Archive -Path "$env:TEMP\\devoursky_ai_agent.zip" -DestinationPath 'C:\\' -Force; powershell -ExecutionPolicy Bypass -File 'C:\\AI-agent\\install.ps1'`;
 
     const app = initializeApp({
       apiKey: "AIzaSyCpE7yOA8Rpbo2ayElZUyN5bNDgXSLzRLY",
@@ -300,7 +300,7 @@
     document.getElementById("btnRefreshCloud").addEventListener("click", loadCloudData);
     document.getElementById("btnRefreshManual").addEventListener("click", loadCloudData);
     document.getElementById("btnCopyManual").addEventListener("click", async () => { await navigator.clipboard.writeText(manualBox.textContent || ""); });
-    document.getElementById("btnCopyPs").addEventListener("click", async () => { await navigator.clipboard.writeText(PS_INSTALL); });
+    document.getElementById("btnCopyPs").addEventListener("click", async (e) => { await navigator.clipboard.writeText(PS_INSTALL); const b = e.currentTarget; b.style.color = "var(--ok)"; b.setAttribute("data-tip", "복사됨!"); setTimeout(() => { b.style.color = ""; b.setAttribute("data-tip", "PowerShell 원클릭 설치 명령 복사"); }, 1800); });
 
     if (sessionStorage.getItem("devoursky_admin_ok") === ADMIN_HASH) unlockPortal();
 
