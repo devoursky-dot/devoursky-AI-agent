@@ -33,7 +33,7 @@
   .auth-overlay{min-height:85vh;display:flex;align-items:center;justify-content:center}.auth-card{width:100%;max-width:380px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:28px 24px;box-shadow:0 20px 50px rgba(0,0,0,.45)}.auth-card h1{font-size:20px;margin-bottom:6px;text-align:center}.auth-card p{font-size:13px;color:var(--muted);text-align:center;margin-bottom:18px}.auth-input{width:100%;padding:11px 13px;border-radius:8px;border:1px solid var(--border);background:#090f1d;color:var(--text);font-size:14px;margin-bottom:12px;outline:none}.auth-input:focus{border-color:var(--accent)}.auth-err{color:#f87171;font-size:12.5px;min-height:18px;margin-top:8px;text-align:center}</style>
 </head>
 <body>
-  <div id="authGate" class="auth-overlay"><form id="authForm" class="auth-card"><h1>devoursky-AI-agent</h1><p>관리자 비밀번호를 입력해야 접속할 수 있습니다.</p><input id="adminPw" class="auth-input" type="password" placeholder="관리자 비밀번호" autocomplete="current-password" required /><button class="btn" style="width:100%;" type="submit">관리자 로그인</button><div id="authErr" class="auth-err"></div></form></div><div id="portalWrap" class="wrap" style="display:none;">
+  <div id="authGate" class="auth-overlay"><form id="authForm" class="auth-card"><h1>devoursky-AI-agent</h1><p>관리자 비밀번호를 입력해야 접속할 수 있습니다.</p><button id="btnGoogleLogin" class="btn" style="width:100%;margin-bottom:10px;background:#fff;color:#0f172a;" type="button">G Google 계정으로 로그인 (devoursky@gmail.com)</button><div style="text-align:center;font-size:11.5px;color:var(--muted);margin:8px 0 12px;">또는 관리자 비밀번호 입력</div><input id="adminPw" class="auth-input" type="password" placeholder="관리자 비밀번호" autocomplete="current-password" required /><button class="btn sec" style="width:100%;" type="submit">비밀번호로 로그인</button><div id="authErr" class="auth-err"></div></form></div><div id="portalWrap" class="wrap" style="display:none;">
     <header>
       <div>
         <h1>devoursky-AI-agent 포털</h1>
@@ -78,7 +78,22 @@ Expand-Archive -Path "$env:TEMP\devoursky_ai_agent.zip" -DestinationPath 'C:\' -
     </div>
   </div>
 
-  <script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+
+    const ALLOWED_EMAIL = "devoursky@gmail.com";
+    const firebaseApp = initializeApp({
+      apiKey: "AIzaSyCpE7yOA8Rpbo2ayElZUyN5bNDgXSLzRLY",
+      authDomain: "devoursky-ai-agent.firebaseapp.com",
+      projectId: "devoursky-ai-agent",
+      storageBucket: "devoursky-ai-agent.firebasestorage.app",
+      messagingSenderId: "665384765297",
+      appId: "1:665384765297:web:a152f56603e52292f618d0"
+    });
+    const auth = getAuth(firebaseApp);
+    const googleProvider = new GoogleAuthProvider();
+    googleProvider.setCustomParameters({ prompt: "select_account", login_hint: ALLOWED_EMAIL });
     const REPO = 'devoursky-dot/devoursky-AI-agent';
     const latestBadge = document.getElementById('latestBadge');
     const latestBox = document.getElementById('latestBox');
@@ -154,7 +169,37 @@ Expand-Archive -Path "$env:TEMP\devoursky_ai_agent.zip" -DestinationPath 'C:\' -
     function unlockPortal(){authGate.style.display="none";portalWrap.style.display="block";if(!releasesLoaded){releasesLoaded=true;loadReleases();}}
     if(sessionStorage.getItem("devoursky_admin_ok")===ADMIN_HASH){unlockPortal();}
     authForm.addEventListener("submit",async(e)=>{e.preventDefault();authErr.textContent="";const digest=await sha256Hex(adminPw.value);if(digest===ADMIN_HASH){sessionStorage.setItem("devoursky_admin_ok",ADMIN_HASH);adminPw.value="";unlockPortal();}else{authErr.textContent="비밀번호가 올바르지 않습니다.";adminPw.select();}});
-    document.getElementById("btnLogout").addEventListener("click",()=>{sessionStorage.removeItem("devoursky_admin_ok");portalWrap.style.display="none";authGate.style.display="flex";});
+    document.getElementById("btnGoogleLogin").addEventListener("click", async () => {
+      authErr.textContent = "";
+      try {
+        const cred = await signInWithPopup(auth, googleProvider);
+        const email = (cred.user?.email || "").toLowerCase();
+        if (email === ALLOWED_EMAIL && cred.user?.emailVerified) {
+          unlockPortal();
+        } else {
+          await signOut(auth);
+          authErr.textContent = "허용되지 않은 계정입니다 (devoursky@gmail.com 전용).";
+        }
+      } catch (err) {
+        authErr.textContent = "Google 로그인 오류: " + (err?.message || "실패");
+      }
+    });
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) return;
+      const email = (user.email || "").toLowerCase();
+      if (email === ALLOWED_EMAIL && user.emailVerified) {
+        unlockPortal();
+      } else {
+        await signOut(auth);
+        authErr.textContent = "허용되지 않은 계정입니다 (devoursky@gmail.com 전용).";
+      }
+    });
+    document.getElementById("btnLogout").addEventListener("click", async () => {
+      sessionStorage.removeItem("devoursky_admin_ok");
+      try { await signOut(auth); } catch {}
+      portalWrap.style.display = "none";
+      authGate.style.display = "flex";
+    });
   </script>
 </body>
 </html>
