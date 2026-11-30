@@ -19,6 +19,7 @@ LOG = Path(r'E:\AI_Work\logs') if Path('E:/').exists() else (BRIDGE / 'logs')
 PID_FILE = BRIDGE / 'bridge_pids.json'
 SERVICES = (('Main bridge', 'local_bridge.py', 18961), ('Companion', 'v261_service.py', 18962))
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+APP_VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip() if (ROOT / 'VERSION').is_file() else '2.7.1'
 
 
 def python_exe():
@@ -42,7 +43,7 @@ def health(port):
         request.add_header(header, load_or_create_token())
         with urllib.request.urlopen(request, timeout=1.5) as response:
             data = json.load(response)
-            return (data.get('ok') is True and data.get('version') == '2.6.1'
+            return (data.get('ok') is True and bool(data.get('version'))
                     and (port == 18961 or data.get('port') == port))
     except Exception:
         return False
@@ -53,7 +54,7 @@ def main_mode():
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open('http://127.0.0.1:18961/bridge-status', timeout=1) as response:
             state = json.load(response)
-        if state.get('service') == 'gnflhs-local-bridge' and state.get('version') == '2.6.1':
+        if state.get('service') == 'gnflhs-local-bridge' and bool(state.get('version')):
             return state.get('mode')
     except (OSError, ValueError):
         pass
@@ -163,7 +164,7 @@ def read_pid_file():
 class Manager(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title('GNFLHS Browser Agent v2.61 · 관리자')
+        self.title(f'GNFLHS Browser Agent v{APP_VERSION} · 관리자')
         self.geometry('590x405')
         self.minsize(565, 385)
         self.configure(bg='#f3f6fb')
@@ -178,7 +179,7 @@ class Manager(tk.Tk):
     def build_ui(self):
         frame = ttk.Frame(self, padding=20)
         frame.pack(fill='both', expand=True)
-        ttk.Label(frame, text='GNFLHS Browser Agent v2.61', font=('Malgun Gothic', 17, 'bold')).pack(anchor='w')
+        ttk.Label(frame, text=f'GNFLHS Browser Agent v{APP_VERSION}', font=('Malgun Gothic', 17, 'bold')).pack(anchor='w')
         ttk.Label(frame, text='PC 브릿지 · 추가 서비스 · Chrome 확장프로그램 관리', font=('Malgun Gothic', 10)).pack(anchor='w', pady=(2, 20))
         grid = ttk.Frame(frame)
         grid.pack(fill='x')
@@ -212,7 +213,7 @@ class Manager(tk.Tk):
             if mode == 'school_ai_only':
                 label.set('▲ 실행 중 · 학교 AI 전용 · PC 제어 인증 필요')
             elif health(port):
-                label.set('● 실행 중 · v2.6.1')
+                label.set(f'● 실행 중 · v{APP_VERSION}')
             elif mode == 'full':
                 label.set('▲ 실행 중 · 현재 Windows 계정 인증 실패')
             elif port_used(port):
