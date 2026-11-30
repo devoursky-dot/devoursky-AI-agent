@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner() {
+      return request.auth != null && request.auth.token.email == 'devoursky@gmail.com' && request.auth.token.email_verified == true;
+    }
+    match /memories/{docId} {
+      allow read, write: if isOwner();
+    }
+    match /manuals/{docId} {
+      allow read, write: if isOwner();
+    }
+    match /sync_meta/{docId} {
+      allow read, write: if isOwner();
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
