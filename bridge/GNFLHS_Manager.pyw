@@ -270,7 +270,7 @@ class Manager(tk.Tk):
         self.info.set('시작 요청: '+(', '.join(started) if started else '새로 시작한 서비스 없음')+' · 로그: logs 폴더')
         self.after(800, self.refresh)
         if started:
-            self.after(1100, lambda: self.check_new_children(started, attempts=5))
+            self.after(1100, lambda: self.check_new_children(started, attempts=15))
 
     def check_new_children(self, started, attempts):
         failed = []
@@ -287,7 +287,7 @@ class Manager(tk.Tk):
                 'bridge\\logs 폴더의 .log 파일을 확인하세요.')
 
     def stop_all(self):
-        if not messagebox.askyesno('브릿지 종료', 'v2.61 브릿지와 추가 기능 서비스만 종료합니다. 계속할까요?'):
+        if not messagebox.askyesno('브릿지 종료', 'v2.7.1 브릿지와 추가 기능 서비스만 종료합니다. 계속할까요?'):
             return
         # Never trust PIDs alone: Windows reuses IDs. Check script command line each time.
         terminated, failed = [], []
