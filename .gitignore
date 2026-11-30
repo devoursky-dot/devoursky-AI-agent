@@ -1,0 +1,27 @@
+# Backups & Logs
+*.bak
+*.log
+*.tmp
+__pycache__/
+*.pyc
+
+# Local machine state & credentials
+bridge/bridge_pids.json
+bridge/storage_config.json
+bridge/native-host.json
+bridge/native-host.cmd
+bridge/logs/
+bridge/vault/
+school-ai-server/settings.json
+school-ai-server/*.log
+
+# Runtime data & personal snapshots
+vault/
+workspace/
+dist/
+AGENT_MANUAL.md
+.env
+.env.*
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
