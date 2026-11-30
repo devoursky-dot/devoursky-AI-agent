@@ -889,10 +889,29 @@ def _start_memory_hygiene_scheduler():
     threading.Thread(target=_loop, daemon=True, name="memory-hygiene").start()
 
 
+def _start_cloud_sync_scheduler():
+    def _sync_loop():
+        time.sleep(10)
+        while True:
+            try:
+                cs_target = BRIDGE_DIR / "plugins" / "cloud_sync.py"
+                if cs_target.is_file() and (memory_engine.VAULT_ROOT / "firebase_service_account.json").is_file():
+                    cs_spec = importlib.util.spec_from_file_location("cloud_sync", str(cs_target))
+                    cs_mod = importlib.util.module_from_spec(cs_spec)
+                    cs_spec.loader.exec_module(cs_mod)
+                    cs_res = cs_mod.run({"mode": "both", "pushLimit": 40, "pullLimit": 80, "timeout": 15})
+                    print(f"[CloudSync-15m] {json.dumps(cs_res, ensure_ascii=False)}", flush=True)
+            except Exception as exc:
+                print(f"[CloudSync-15m] error: {exc}", flush=True)
+            time.sleep(900)
+    threading.Thread(target=_sync_loop, daemon=True, name="cloud-sync-15m").start()
+
+
 if __name__ == "__main__":
     if AUTH_TOKEN:
         ensure_ollama()
         _start_memory_hygiene_scheduler()
+        _start_cloud_sync_scheduler()
     server = ReusableThreadingHTTPServer((HOST, PORT), BridgeHandler)
     print(f"GNFLHS Multimodal & Memory Bridge v{VERSION} running on http://{HOST}:{PORT}", flush=True)
     print(f"Models: {MODEL_CACHE_DIR} | Memory Vault: {memory_engine.VAULT_ROOT}", flush=True)

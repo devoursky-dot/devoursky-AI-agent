@@ -587,12 +587,26 @@ def save_manual(
         source_pc=source_pc
     )
 
+    cloud_synced = False
+    try:
+        _cs_path = Path(__file__).resolve().parent / "plugins" / "cloud_sync.py"
+        if _cs_path.is_file() and (VAULT_ROOT / "firebase_service_account.json").is_file():
+            import importlib.util as _ilu
+            _spec = _ilu.spec_from_file_location("cloud_sync", str(_cs_path))
+            _cmod = _ilu.module_from_spec(_spec)
+            _spec.loader.exec_module(_cmod)
+            _cres = _cmod.run({"mode": "push", "pushLimit": 10, "timeout": 6})
+            cloud_synced = bool(_cres.get("manualPushed"))
+    except Exception:
+        pass
+
     return {
         "ok": True,
         "mode": mode,
         "path": str(MANUAL_PATH),
         "mirroredTo": mirrored_to,
         "backupPath": str(backup_path) if backup_path else None,
+        "cloudSynced": cloud_synced,
         "updatedAt": now,
         "length": len(final_md)
     }
