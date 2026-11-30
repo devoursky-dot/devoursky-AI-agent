@@ -32,7 +32,7 @@ from school_ai_link import MAX_FILE, PREFIX as SCHOOL_AI_PREFIX, SchoolAiLink
 
 SCHOOL_AI = SchoolAiLink()
 
-VERSION = "2.6.1"
+VERSION = "2.7.1"
 HOST = "127.0.0.1"
 PORT = 18961  # dedicated test port; cannot override into production
 from auth_store import load_or_create_token

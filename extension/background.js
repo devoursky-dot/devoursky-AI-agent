@@ -1,7 +1,7 @@
 import { schoolAiHealth, schoolJobStatus, startSchoolJob, uploadSchoolInput, downloadSchoolResult, getSchoolFile } from './school-ai.js';
 import { LOCAL_BRIDGE_URL, connectLocalBridge, resetLocalBridge } from './local-bridge-auth.js';
 
-const AGENT_VERSION = '2.6.1';
+const AGENT_VERSION = '2.7.1';
 let consecutiveAutoErrors = 0;
 const MAX_AUTO_ERRORS = 3;
 let isAutoRunning = false;
@@ -586,7 +586,7 @@ async function v261Target(tabId) {
 async function v261Consent(tab, description) {
   const result=await chrome.scripting.executeScript({target:{tabId:tab.id},
     func:(message, expectedUrl)=>location.href === expectedUrl &&
-      window.confirm('GNFLHS Browser Agent v2.61\n\n'+message+'\n\n허용하시겠습니까?'),
+      window.confirm('GNFLHS Browser Agent v2.7.1\n\n'+message+'\n\n허용하시겠습니까?'),
     args:[description, tab.url]});
   return result?.[0]?.result === true;
 }

@@ -72,5 +72,5 @@ class SchoolAiLink:
         if path == "/v1/health" and status == 200:
             if result.get("service") != "gnflhs-school-ai":
                 raise ValueError("The configured endpoint no longer identifies as School AI")
-            result = {**result, "bridge": "2.6.1", "source": source}
+            result = {**result, "bridge": "2.7.1", "source": source}
         return status, result

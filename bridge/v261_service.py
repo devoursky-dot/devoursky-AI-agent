@@ -216,7 +216,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authorized():
             return self.send(401, {'ok': False, 'error': 'unauthorized'})
-        if self.path == '/health': self.send(200,{'ok':True,'version':'2.6.1','port':PORT})
+        if self.path == '/health': self.send(200,{'ok':True,'version':'2.7.1','port':PORT})
         else: self.send(404,{'ok':False})
     def do_POST(self):
         if self.path != '/action': return self.send(404,{'ok':False,'error':'not found'})
