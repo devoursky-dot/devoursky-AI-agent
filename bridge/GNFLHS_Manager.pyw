@@ -164,7 +164,7 @@ def read_pid_file():
 class Manager(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title(f'GNFLHS Browser Agent v{APP_VERSION} · 관리자')
+        self.title(f'devoursky-AI-agent v{APP_VERSION} · 관리자')
         self.geometry('590x405')
         self.minsize(565, 385)
         self.configure(bg='#f3f6fb')
@@ -179,7 +179,7 @@ class Manager(tk.Tk):
     def build_ui(self):
         frame = ttk.Frame(self, padding=20)
         frame.pack(fill='both', expand=True)
-        ttk.Label(frame, text=f'GNFLHS Browser Agent v{APP_VERSION}', font=('Malgun Gothic', 17, 'bold')).pack(anchor='w')
+        ttk.Label(frame, text=f'devoursky-AI-agent v{APP_VERSION}', font=('Malgun Gothic', 17, 'bold')).pack(anchor='w')
         ttk.Label(frame, text='PC 브릿지 · 추가 서비스 · Chrome 확장프로그램 관리', font=('Malgun Gothic', 10)).pack(anchor='w', pady=(2, 20))
         grid = ttk.Frame(frame)
         grid.pack(fill='x')
@@ -288,7 +288,7 @@ class Manager(tk.Tk):
                 'bridge\\logs 폴더의 .log 파일을 확인하세요.')
 
     def stop_all(self):
-        if not messagebox.askyesno('브릿지 종료', 'v2.7.1 브릿지와 추가 기능 서비스만 종료합니다. 계속할까요?'):
+        if not messagebox.askyesno('브릿지 종료', f'devoursky-AI-agent v{APP_VERSION} 브릿지와 추가 기능 서비스만 종료합니다. 계속할까요?'):
             return
         # Never trust PIDs alone: Windows reuses IDs. Check script command line each time.
         terminated, failed = [], []

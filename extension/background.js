@@ -586,7 +586,7 @@ async function v261Target(tabId) {
 async function v261Consent(tab, description) {
   const result=await chrome.scripting.executeScript({target:{tabId:tab.id},
     func:(message, expectedUrl)=>location.href === expectedUrl &&
-      window.confirm('GNFLHS Browser Agent v2.7.1\n\n'+message+'\n\n허용하시겠습니까?'),
+      window.confirm('devoursky-AI-agent v2.7.1\n\n'+message+'\n\n허용하시겠습니까?'),
     args:[description, tab.url]});
   return result?.[0]?.result === true;
 }
