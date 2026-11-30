@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GNFLHS AI Agent · 배포 및 설치 포털</title>
+  <title>devoursky-AI-agent</title>
   <style>
     :root { --bg:#0b1120; --card:#131c31; --border:#24324d; --text:#f1f5f9; --muted:#94a3b8; --accent:#38bdf8; --accent2:#2563eb; --ok:#34d399; }
     * { box-sizing:border-box; margin:0; padding:0; }
@@ -30,18 +30,18 @@
     ol { padding-left:20px; font-size:13.5px; color:#cbd5e1; }
     ol li { margin-bottom:8px; }
     .pill { font-size:11px; padding:2px 8px; border-radius:999px; background:#064e3b; color:#6ee7b7; }
-  </style>
+  .auth-overlay{min-height:85vh;display:flex;align-items:center;justify-content:center}.auth-card{width:100%;max-width:380px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:28px 24px;box-shadow:0 20px 50px rgba(0,0,0,.45)}.auth-card h1{font-size:20px;margin-bottom:6px;text-align:center}.auth-card p{font-size:13px;color:var(--muted);text-align:center;margin-bottom:18px}.auth-input{width:100%;padding:11px 13px;border-radius:8px;border:1px solid var(--border);background:#090f1d;color:var(--text);font-size:14px;margin-bottom:12px;outline:none}.auth-input:focus{border-color:var(--accent)}.auth-err{color:#f87171;font-size:12.5px;min-height:18px;margin-top:8px;text-align:center}</style>
 </head>
 <body>
-  <div class="wrap">
+  <div id="authGate" class="auth-overlay"><form id="authForm" class="auth-card"><h1>devoursky-AI-agent</h1><p>관리자 비밀번호를 입력해야 접속할 수 있습니다.</p><input id="adminPw" class="auth-input" type="password" placeholder="관리자 비밀번호" autocomplete="current-password" required /><button class="btn" style="width:100%;" type="submit">관리자 로그인</button><div id="authErr" class="auth-err"></div></form></div><div id="portalWrap" class="wrap" style="display:none;">
     <header>
       <div>
-        <h1>GNFLHS AI Agent 포털</h1>
+        <h1>devoursky-AI-agent 포털</h1>
         <div class="sub">어디서나 원하는 버전을 다운로드해 Chrome 확장프로그램 · 로컬 브릿지 · 기억 저장소를 바로 세팅하세요.</div>
       </div>
       <div class="row">
         <span id="latestBadge" class="badge">버전 확인 중...</span>
-        <a class="btn sec sm" href="https://github.com/devoursky-dot/devoursky-AI-agent" target="_blank" rel="noopener">GitHub 저장소 ↗</a>
+        <button id="btnLogout" class="btn sec sm" type="button">잠금</button><a class="btn sec sm" href="https://github.com/devoursky-dot/devoursky-AI-agent" target="_blank" rel="noopener">GitHub 저장소 ↗</a>
       </div>
     </header>
 
@@ -71,8 +71,8 @@
       <p class="meta">새 PC에서 PowerShell을 열고 아래 명령을 붙여넣으면 최신 배포본을 <code>C:\AI-agent</code>에 자동 다운로드·압축 해제합니다.</p>
       <pre id="psInstallCmd">$rel = Invoke-RestMethod 'https://api.github.com/repos/devoursky-dot/devoursky-AI-agent/releases/latest'
 $zip = ($rel.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1).browser_download_url
-Invoke-WebRequest -Uri $zip -OutFile "$env:TEMP\gnflhs_agent.zip"
-Expand-Archive -Path "$env:TEMP\gnflhs_agent.zip" -DestinationPath 'C:\' -Force
+Invoke-WebRequest -Uri $zip -OutFile "$env:TEMP\devoursky_ai_agent.zip"
+Expand-Archive -Path "$env:TEMP\devoursky_ai_agent.zip" -DestinationPath 'C:\' -Force
 &amp; 'C:\AI-agent\install.ps1'</pre>
       <button class="btn sec sm" id="btnCopyPs">📋 설치 명령 복사</button>
     </div>
@@ -143,7 +143,18 @@ Expand-Archive -Path "$env:TEMP\gnflhs_agent.zip" -DestinationPath 'C:\' -Force
         latestBox.textContent = '릴리스 정보를 불러오지 못했습니다: ' + err.message;
       }
     }
-    loadReleases();
+    const ADMIN_HASH = "1a6aef426b05d5caa6f5e247c9dd2f14572263c45162ad30224b1bccd1eb3dcb";
+    const authGate = document.getElementById("authGate");
+    const portalWrap = document.getElementById("portalWrap");
+    const authForm = document.getElementById("authForm");
+    const adminPw = document.getElementById("adminPw");
+    const authErr = document.getElementById("authErr");
+    let releasesLoaded = false;
+    async function sha256Hex(str){const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(str));return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join("");}
+    function unlockPortal(){authGate.style.display="none";portalWrap.style.display="block";if(!releasesLoaded){releasesLoaded=true;loadReleases();}}
+    if(sessionStorage.getItem("devoursky_admin_ok")===ADMIN_HASH){unlockPortal();}
+    authForm.addEventListener("submit",async(e)=>{e.preventDefault();authErr.textContent="";const digest=await sha256Hex(adminPw.value);if(digest===ADMIN_HASH){sessionStorage.setItem("devoursky_admin_ok",ADMIN_HASH);adminPw.value="";unlockPortal();}else{authErr.textContent="비밀번호가 올바르지 않습니다.";adminPw.select();}});
+    document.getElementById("btnLogout").addEventListener("click",()=>{sessionStorage.removeItem("devoursky_admin_ok");portalWrap.style.display="none";authGate.style.display="flex";});
   </script>
 </body>
 </html>
