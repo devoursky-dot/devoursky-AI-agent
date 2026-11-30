@@ -341,6 +341,17 @@ $('btnSaveStoragePath')?.addEventListener('click', async () => {
   }
 });
 
+$('btnCloudSync')?.addEventListener('click', async () => {
+  appendLog('클라우드(Firestore) 양방향 동기화 중...');
+  const report = await sendRuntimeAsync({
+    type: 'RUN_BATCH', injectToAi: false,
+    batch: { actions: [{ action: 'run_plugin', name: 'cloud_sync', params: { mode: 'both', pushLimit: 40, pullLimit: 80 } }] }
+  });
+  const res = report?.results?.[0]?.result?.result || report?.results?.[0]?.result;
+  appendLog(res || report);
+  void checkBridge(false);
+});
+
 $('btnSyncMemoryNow')?.addEventListener('click', async () => {
   try {
     const aiTab = await getActiveAiTab();

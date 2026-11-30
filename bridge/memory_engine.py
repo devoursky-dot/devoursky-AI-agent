@@ -599,6 +599,16 @@ def save_manual(
 
 
 def load_manual(live_status: dict = None, max_chars: int = 24000) -> dict:
+    try:
+        _cs_path = Path(__file__).resolve().parent / "plugins" / "cloud_sync.py"
+        if _cs_path.is_file() and (VAULT_ROOT / "firebase_service_account.json").is_file():
+            import importlib.util as _ilu
+            _spec = _ilu.spec_from_file_location("cloud_sync", str(_cs_path))
+            _cmod = _ilu.module_from_spec(_spec)
+            _spec.loader.exec_module(_cmod)
+            _cmod.run({"mode": "pull", "pullLimit": 40, "timeout": 5})
+    except Exception:
+        pass
     if not MANUAL_PATH.exists():
         starter = build_default_manual(live_status)
         MANUAL_PATH.write_text(starter, encoding="utf-8")

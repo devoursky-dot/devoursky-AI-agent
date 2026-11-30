@@ -876,6 +876,13 @@ def _start_memory_hygiene_scheduler():
                     spec.loader.exec_module(mod)
                     res = mod.run({"dryRun": False, "maxEmbed": 10})
                     print(f"[MemoryHygiene] {json.dumps(res, ensure_ascii=False)}", flush=True)
+                cs_target = BRIDGE_DIR / "plugins" / "cloud_sync.py"
+                if cs_target.is_file() and (memory_engine.VAULT_ROOT / "firebase_service_account.json").is_file():
+                    cs_spec = importlib.util.spec_from_file_location("cloud_sync", str(cs_target))
+                    cs_mod = importlib.util.module_from_spec(cs_spec)
+                    cs_spec.loader.exec_module(cs_mod)
+                    cs_res = cs_mod.run({"mode": "both", "pushLimit": 40, "pullLimit": 80})
+                    print(f"[CloudSync] {json.dumps(cs_res, ensure_ascii=False)}", flush=True)
             except Exception as exc:
                 print(f"[MemoryHygiene] error: {exc}", flush=True)
             time.sleep(21600)
