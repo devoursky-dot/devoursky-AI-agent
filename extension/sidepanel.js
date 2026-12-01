@@ -171,13 +171,22 @@ function sendTabMessageAsync(tabId, message) {
   });
 }
 
-async function checkSchoolAi() {
-  if (!schoolAiStatus) return;
-  schoolAiStatus.textContent = '확인 중…';
-  const info = await sendRuntimeAsync({ type: 'CHECK_SCHOOL_AI' });
-  const tasks = Object.entries(info?.tasks || {}).map(([task, model]) => `${task}·${model}`).join(', ');
-  schoolAiStatus.textContent = info?.ok ? `연결됨 (${tasks || '모델 없음'})` : (info?.error || '연결 실패');
-  schoolAiStatus.className = info?.ok && tasks ? 'status-ok' : 'status-err';
+async function checkWebAi() {
+  if (!webAiStatus) return;
+  try {
+    const tab = await findTargetAiTab();
+    if (tab && tab.url) {
+      const label = tab.url.includes('gemini.google.com') ? 'Gemini 연결됨' : (tab.url.includes('claude.ai') ? 'Claude 연결됨' : 'ChatGPT 연결됨');
+      webAiStatus.textContent = label;
+      webAiStatus.className = 'status-ok';
+    } else {
+      webAiStatus.textContent = '열린 웹 AI 탭 없음';
+      webAiStatus.className = 'status-warn';
+    }
+  } catch {
+    webAiStatus.textContent = '확인 불가';
+    webAiStatus.className = 'status-warn';
+  }
 }
 
 async function checkBridge(showLog = false) {
@@ -196,6 +205,19 @@ async function checkBridge(showLog = false) {
     const d = res?.data || {};
     if (manualMeta) manualMeta.textContent = res?.ok ? `매뉴얼 저장 · ${d.manualUpdatedAt || '미생성'}` : '매뉴얼 · 연결 확인 필요';
     if (memoryCountMeta) memoryCountMeta.textContent = typeof d.totalMemories === 'number' ? `총 ${d.totalMemories}건` : '';
+    if (localAiStatus) {
+      const models = Array.isArray(d.ollamaModels) ? d.ollamaModels : [];
+      if (res?.ok && d.ollamaRunning) {
+        localAiStatus.textContent = models.length ? `${models[0]} 준비됨` : 'Ollama 실행 중';
+        localAiStatus.className = 'status-ok';
+      } else if (res?.ok) {
+        localAiStatus.textContent = '대기 중 (필요 시 자동 시작)';
+        localAiStatus.className = 'status-warn';
+      } else {
+        localAiStatus.textContent = '브릿지 필요';
+        localAiStatus.className = 'status-err';
+      }
+    }
     if (res?.ok) {
       if (vaultDirInput && d.memoryVault) vaultDirInput.value = d.memoryVault;
       if (workspaceDirInput && d.cwd) workspaceDirInput.value = d.cwd;
@@ -211,7 +233,7 @@ async function checkBridge(showLog = false) {
 const connectionReady = chrome.storage.local.set({
   pcName: 'LocalPC', autoSubmitResult: true, autoSaveMemory: true, autoRemind: true
 }).then(() => chrome.storage.local.get({ autoPilot: false })).then(cfg => {
-  void checkSchoolAi();
+  void checkWebAi();
   if (chkAutoPilot) chkAutoPilot.checked = cfg.autoPilot;
   void checkBridge();
 });
