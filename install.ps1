@@ -55,28 +55,14 @@ if (Test-Path $ollamaExe) {
     }
     New-Item -ItemType Directory -Force -Path $env:OLLAMA_MODELS | Out-Null
     Write-Host ('[확인] Ollama 모델 경로: ' + $env:OLLAMA_MODELS) -ForegroundColor Green
-    Write-Host ''
-    Write-Host '다운로드할 로컬 AI 모델을 선택하세요:' -ForegroundColor Cyan
-    Write-Host '  [1] qwen2.5vl:3b     (약 3.0GB · 화면/이미지 분석 + 기본 대화용)'
-    Write-Host '  [2] qwen2.5-coder:7b (약 4.7GB · 코드 작성/수정/자동화 특화)'
-    Write-Host '  [3] 둘 다 설치       (약 7.7GB)'
-    Write-Host '  [4] 건너뛰기         (나중에 설치)'
-    $choice = Read-Host '번호 입력 (기본 1)'
-    if ([string]::IsNullOrWhiteSpace($choice)) { $choice = '1' }
-    $models = @()
-    switch ($choice.Trim()) {
-        '1' { $models = @('qwen2.5vl:3b') }
-        '2' { $models = @('qwen2.5-coder:7b') }
-        '3' { $models = @('qwen2.5vl:3b', 'qwen2.5-coder:7b') }
-        default { $models = @() }
-    }
-    if ($models.Count -gt 0) {
-        Start-Process -FilePath $ollamaExe -ArgumentList 'serve' -WindowStyle Hidden -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 2
-        foreach ($m in $models) {
-            Write-Host ("[다운로드] $m 모델 받는 중...") -ForegroundColor Cyan
-            & $ollamaExe pull $m
-        }
+    Start-Process -FilePath $ollamaExe -ArgumentList 'serve' -WindowStyle Hidden -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    $installedModels = (& $ollamaExe list 2>$null | Out-String)
+    if ($installedModels -notmatch 'qwen2\.5vl:3b') {
+        Write-Host '[다운로드] qwen2.5vl:3b 로컬 AI 모델 자동 설치 중...' -ForegroundColor Cyan
+        & $ollamaExe pull qwen2.5vl:3b
+    } else {
+        Write-Host '[확인] qwen2.5vl:3b 이미 설치됨' -ForegroundColor DarkGray
     }
 }
 
