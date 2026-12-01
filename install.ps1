@@ -10,11 +10,12 @@ if (-not $py) {
 Write-Host ('[확인] Python: ' + $py.Source) -ForegroundColor Green
 
 Write-Host '[설치] 필수 Python 패키지 확인 중 (google-auth, edge-tts, faster-whisper)...' -ForegroundColor Cyan
+$ErrorActionPreference = 'Continue'
 foreach ($pkg in @('google-auth', 'edge-tts', 'faster-whisper')) {
     $mod = $pkg.Replace('-', '_')
     if ($pkg -eq 'google-auth') { $mod = 'google.auth' }
-    python -c "import $mod" 2>$null
-    if ($LASTEXITCODE -ne 0) {
+    $has = python -c "import importlib.util; print('1' if importlib.util.find_spec('$mod') else '0')"
+    if ($has -ne '1') {
         Write-Host ("  -> $pkg 설치 중...") -ForegroundColor Yellow
         python -m pip install --quiet $pkg
     } else {
