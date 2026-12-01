@@ -1,3 +1,4 @@
+import env_config
 import os
 import re
 import json
@@ -43,8 +44,7 @@ if _ENV_VAULT:
 elif _CFG_VAULT:
     VAULT_ROOT = _CFG_VAULT
 else:
-    import env_config
-VAULT_ROOT = env_config.default_vault_dir()
+    VAULT_ROOT = env_config.default_vault_dir()
 
 CHAT_DIR = VAULT_ROOT / "Gemini_Chats"
 DB_PATH = VAULT_ROOT / "Knowledge_DB" / "memory_index.sqlite"

@@ -1,4 +1,4 @@
-"""GNFLHS v2.61 local companion: loopback-only, token-authenticated work queue."""
+﻿"""GNFLHS v2.61 local companion: loopback-only, token-authenticated work queue."""
 import base64, csv, hmac, io, json, mimetypes, os, pathlib, platform, re, subprocess, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -217,7 +217,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authorized():
             return self.send(401, {'ok': False, 'error': 'unauthorized'})
-        if self.path == '/health': self.send(200,{'ok':True,'version': (Path(__file__).resolve().parent.parent / 'VERSION').read_text(encoding='utf-8').strip() if (Path(__file__).resolve().parent.parent / 'VERSION').is_file() else '2.7.9','port':PORT})
+        if self.path == '/health': self.send(200,{'ok':True,'version': env_config.APP_VERSION,'port':PORT})
         else: self.send(404,{'ok':False})
     def do_POST(self):
         if self.path != '/action': return self.send(404,{'ok':False,'error':'not found'})
@@ -236,3 +236,4 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=='__main__':
     print('GNFLHS v2.61 companion started on 127.0.0.1:18962 (token not printed)', flush=True)
     ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
+
