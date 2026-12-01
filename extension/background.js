@@ -325,7 +325,10 @@ async function runActionBatch(batch, explicitTabId = null, sourceAiTabId = null)
     chrome.runtime.sendMessage({ type: 'BRIDGE_ACTIVITY_EVENT', entry: { time: new Date().toLocaleTimeString(), source: '실행', state: 'running', message: `▶ [${i + 1}/${actions.length}] ${act} 시작` } }).catch(() => {});
     let stepResult;
     try {
-      if (act === 'list_tabs') {
+      if (act === 'reload_extension') {
+        stepResult = { ok: true, reloading: true };
+        setTimeout(() => chrome.runtime.reload(), 500);
+      } else if (act === 'list_tabs') {
         stepResult = { ...await listWebTabs(), workingTabId };
       } else if (act === 'select_tab') {
         stepResult = await selectWebTab(step.tabId);
