@@ -11,15 +11,16 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 import urllib.request
 
+import env_config
 BRIDGE = Path(__file__).resolve().parent
 ROOT = BRIDGE.parent
 EXTENSION = ROOT / 'extension'
-VAULT = Path(r'E:\AI_Memory_Vault') if Path('E:/').exists() else (ROOT / 'vault' if (ROOT / 'vault').is_dir() else BRIDGE / 'vault')
-LOG = Path(r'E:\AI_Work\logs') if Path('E:/').exists() else (BRIDGE / 'logs')
+VAULT = env_config.default_vault_dir()
+LOG = env_config.default_workspace_dir() / 'logs'
 PID_FILE = BRIDGE / 'bridge_pids.json'
-SERVICES = (('Main bridge', 'local_bridge.py', 18961), ('Companion', 'v261_service.py', 18962))
+SERVICES = (('Main bridge', 'local_bridge.py', env_config.BRIDGE_PORT), ('Companion', 'v261_service.py', env_config.COMPANION_PORT))
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-APP_VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip() if (ROOT / 'VERSION').is_file() else '2.7.1'
+APP_VERSION = env_config.APP_VERSION
 
 
 def python_exe():

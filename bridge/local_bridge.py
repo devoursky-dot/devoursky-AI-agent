@@ -33,9 +33,10 @@ from school_ai_link import MAX_FILE, PREFIX as SCHOOL_AI_PREFIX, SchoolAiLink
 
 SCHOOL_AI = SchoolAiLink()
 
-VERSION = (PROJECT_DIR / "VERSION").read_text(encoding="utf-8").strip() if (PROJECT_DIR / "VERSION").is_file() else "2.7.9"
-HOST = "127.0.0.1"
-PORT = 18961  # dedicated test port; cannot override into production
+import env_config
+VERSION = env_config.APP_VERSION
+HOST = env_config.HOST
+PORT = env_config.BRIDGE_PORT
 from auth_store import load_or_create_token
 try:
     AUTH_TOKEN = load_or_create_token()
@@ -130,7 +131,7 @@ def ensure_ollama():
 
 def get_ollama_status() -> dict:
     try:
-        req = urllib.request.Request("http://127.0.0.1:11434/api/tags", method="GET")
+        req = urllib.request.Request(f"{env_config.OLLAMA_API_BASE}/api/tags", method="GET")
         with urllib.request.urlopen(req, timeout=2) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         models = [m.get("name", "") for m in data.get("models", []) if m.get("name")]
@@ -290,7 +291,7 @@ def analyze_image_ollama(image_path: Path, prompt: str, model: str = "qwen2.5vl:
                 "stream": False
             }).encode("utf-8")
             req = urllib.request.Request(
-                "http://127.0.0.1:11434/api/generate",
+                f"{env_config.OLLAMA_API_BASE}/api/generate",
                 data=req_body,
                 headers={"Content-Type": "application/json"},
                 method="POST"
@@ -922,7 +923,7 @@ def _start_memory_hygiene_scheduler():
                     print(f"[CloudSync] {json.dumps(cs_res, ensure_ascii=False)}", flush=True)
             except Exception as exc:
                 print(f"[MemoryHygiene] error: {exc}", flush=True)
-            time.sleep(21600)
+            time.sleep(env_config.HYGIENE_INTERVAL)
     threading.Thread(target=_loop, daemon=True, name="memory-hygiene").start()
 
 
@@ -940,7 +941,7 @@ def _start_cloud_sync_scheduler():
                     log_activity("CloudSync", f"15분 자동 동기화 완료 (push={cs_res.get('pushedMemories')}, pull={cs_res.get('pulledMemories')})", "ok")
             except Exception as exc:
                 print(f"[CloudSync-15m] error: {exc}", flush=True)
-            time.sleep(900)
+            time.sleep(env_config.CLOUD_SYNC_INTERVAL)
     threading.Thread(target=_sync_loop, daemon=True, name="cloud-sync-15m").start()
 
 

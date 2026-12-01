@@ -1,7 +1,7 @@
 import { schoolAiHealth, schoolJobStatus, startSchoolJob, uploadSchoolInput, downloadSchoolResult, getSchoolFile } from './school-ai.js';
 import { LOCAL_BRIDGE_URL, connectLocalBridge, resetLocalBridge } from './local-bridge-auth.js';
 
-const AGENT_VERSION = '2.7.9';
+const AGENT_VERSION = chrome.runtime.getManifest().version;
 let consecutiveAutoErrors = 0;
 const MAX_AUTO_ERRORS = 3;
 let isAutoRunning = false;
@@ -542,7 +542,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     (async () => {
       const token = await getBridgeToken();
       if (!token) return { ok: false, items: [] };
-      const res = await fetch(`http://127.0.0.1:18961/activity-log?since=${Number(msg.since || 0)}`, {
+      const res = await fetch(`${LOCAL_BRIDGE_URL}/activity-log?since=${Number(msg.since || 0)}`, {
         headers: { 'X-Bridge-Token': token }
       });
       return await res.json();
@@ -598,7 +598,7 @@ async function v261Target(tabId) {
 async function v261Consent(tab, description) {
   const result=await chrome.scripting.executeScript({target:{tabId:tab.id},
     func:(message, expectedUrl)=>location.href === expectedUrl &&
-      window.confirm('devoursky-AI-agent v2.7.1\n\n'+message+'\n\n허용하시겠습니까?'),
+      window.confirm(`devoursky-AI-agent v${AGENT_VERSION}\n\n`+message+'\n\n허용하시겠습니까?'),
     args:[description, tab.url]});
   return result?.[0]?.result === true;
 }

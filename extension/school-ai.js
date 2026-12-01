@@ -8,11 +8,11 @@ async function schoolAiFetch(path, options = {}) {
       signal: AbortSignal.timeout(23000)
     });
   } catch (err) {
-    if (err.name === 'TimeoutError') throw new Error('v2.7.1 브릿지의 학교 AI 응답 시간이 초과되었습니다.');
-    throw new Error('이 PC의 v2.7.1 브릿지에 연결하지 못했습니다. 브릿지 실행 상태를 확인하세요.');
+    if (err.name === 'TimeoutError') throw new Error('로컬 브릿지의 학교 AI 응답 시간이 초과되었습니다.');
+    throw new Error('이 PC의 로컬 브릿지에 연결하지 못했습니다. 브릿지 실행 상태를 확인하세요.');
   }
   if (response.status === 404 && path === '/v1/health') {
-    throw new Error('이 PC의 v2.7.1 브릿지를 최신 파일로 다시 시작하세요.');
+    throw new Error('이 PC의 로컬 브릿지를 최신 파일로 다시 시작하세요.');
   }
   let data;
   try {

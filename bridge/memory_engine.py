@@ -43,7 +43,8 @@ if _ENV_VAULT:
 elif _CFG_VAULT:
     VAULT_ROOT = _CFG_VAULT
 else:
-    VAULT_ROOT = Path(r"E:\AI_Memory_Vault") if Path("E:/").exists() else (Path(__file__).resolve().parent.parent / "vault")
+    import env_config
+VAULT_ROOT = env_config.default_vault_dir()
 
 CHAT_DIR = VAULT_ROOT / "Gemini_Chats"
 DB_PATH = VAULT_ROOT / "Knowledge_DB" / "memory_index.sqlite"
@@ -132,7 +133,7 @@ def get_embedding(text: str, model: str = "nomic-embed-text"):
     try:
         req_body = json.dumps({"model": model, "prompt": text[:4000]}).encode("utf-8")
         req = urllib.request.Request(
-            "http://127.0.0.1:11434/api/embeddings",
+            f"{env_config.OLLAMA_API_BASE}/api/embeddings",
             data=req_body,
             headers={"Content-Type": "application/json"},
             method="POST"

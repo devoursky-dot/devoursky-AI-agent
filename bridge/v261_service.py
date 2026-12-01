@@ -4,7 +4,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from auth_store import load_or_create_token
 
-HOST, PORT = '127.0.0.1', 18962
+import env_config
+HOST, PORT = env_config.HOST, env_config.COMPANION_PORT
 TOKEN = str(load_or_create_token()).strip()
 if not TOKEN:
     raise RuntimeError('Existing bridge authentication token unavailable')

@@ -25,3 +25,5 @@ AGENT_MANUAL.md
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+.env
