@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Write-Host '=== devoursky-AI-agent 초기 설치 및 실행 ===' -ForegroundColor Cyan
 
@@ -10,7 +10,6 @@ if (-not $py) {
 Write-Host ('[확인] Python: ' + $py.Source) -ForegroundColor Green
 
 Write-Host '[설치] 필수 Python 패키지 확인 중 (google-auth, edge-tts, faster-whisper)...' -ForegroundColor Cyan
-$ErrorActionPreference = 'Continue'
 foreach ($pkg in @('google-auth', 'edge-tts', 'faster-whisper')) {
     $mod = $pkg.Replace('-', '_')
     if ($pkg -eq 'google-auth') { $mod = 'google.auth' }
@@ -28,8 +27,18 @@ if (-not (Test-Path $ollamaExe)) {
     $ollamaCmd = Get-Command ollama -ErrorAction SilentlyContinue
     if ($ollamaCmd) { $ollamaExe = $ollamaCmd.Source }
 }
-if (-not (Test-Path $ollamaExe)) {
-    Write-Host '[설치] Ollama가 없어 자동 설치를 시도합니다...' -ForegroundColor Yellow
+
+$hasOllama = Test-Path $ollamaExe
+$wantLocalAi = $false
+if (-not $hasOllama) {
+    $ans = Read-Host '로컬 AI(Ollama + qwen2.5vl:3b)도 함께 설치할까요? [y/N] (웹 AI만 쓰면 Enter)'
+    if ($ans -match '^(y|yes)$') { $wantLocalAi = $true }
+} else {
+    Write-Host '[확인] Ollama 이미 설치됨' -ForegroundColor DarkGray
+}
+
+if ($wantLocalAi -and -not $hasOllama) {
+    Write-Host '[설치] Ollama 설치 중...' -ForegroundColor Yellow
     $winget = Get-Command winget -ErrorAction SilentlyContinue
     if ($winget) {
         winget install -e --id Ollama.Ollama --source winget --accept-source-agreements --accept-package-agreements
@@ -42,28 +51,29 @@ if (-not (Test-Path $ollamaExe)) {
         Start-Process -FilePath $setupExe -ArgumentList '/VERYSILENT','/NORESTART' -Wait
         $ollamaExe = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
     }
-    if (-not (Test-Path $ollamaExe)) {
-        Write-Host '[안내] winget을 찾지 못했습니다. https://ollama.com/download 에서 Ollama를 수동 설치하세요.' -ForegroundColor Yellow
-    }
+    $hasOllama = Test-Path $ollamaExe
 }
 
-if (Test-Path $ollamaExe) {
+if ($hasOllama) {
     if (Test-Path 'E:\') {
         $env:OLLAMA_MODELS = 'E:\AI_Models\ollama'
     } else {
         $env:OLLAMA_MODELS = Join-Path $Root 'models\ollama'
     }
     New-Item -ItemType Directory -Force -Path $env:OLLAMA_MODELS | Out-Null
-    Write-Host ('[확인] Ollama 모델 경로: ' + $env:OLLAMA_MODELS) -ForegroundColor Green
-    Start-Process -FilePath $ollamaExe -ArgumentList 'serve' -WindowStyle Hidden -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 2
     $installedModels = (& $ollamaExe list 2>$null | Out-String)
-    if ($installedModels -notmatch 'qwen2\.5vl:3b') {
-        Write-Host '[다운로드] qwen2.5vl:3b 로컬 AI 모델 자동 설치 중...' -ForegroundColor Cyan
+    if ($installedModels -match 'qwen2\.5vl:3b') {
+        Write-Host '[확인] qwen2.5vl:3b 이미 설치됨' -ForegroundColor DarkGray
+    } elseif ($wantLocalAi -or ((Read-Host 'qwen2.5vl:3b 모델(약 3GB)을 다운로드할까요? [y/N]') -match '^(y|yes)$')) {
+        Start-Process -FilePath $ollamaExe -ArgumentList 'serve' -WindowStyle Hidden -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        Write-Host '[다운로드] qwen2.5vl:3b 로컬 AI 모델 설치 중...' -ForegroundColor Cyan
         & $ollamaExe pull qwen2.5vl:3b
     } else {
-        Write-Host '[확인] qwen2.5vl:3b 이미 설치됨' -ForegroundColor DarkGray
+        Write-Host '[건너뜀] 로컬 AI 모델 다운로드를 건너뛰었습니다.' -ForegroundColor DarkGray
     }
+} else {
+    Write-Host '[건너뜀] 로컬 AI(Ollama) 설치를 건너뛰었습니다.' -ForegroundColor DarkGray
 }
 
 $settingsPath = Join-Path $Root 'school-ai-server\settings.json'
