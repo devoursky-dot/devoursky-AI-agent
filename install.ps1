@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Write-Host '=== devoursky-AI-agent 초기 설치 및 실행 ===' -ForegroundColor Cyan
 
