@@ -12,7 +12,8 @@ const menuDrawer = $('menuDrawer');
 const bridgeStatus =$('bridgeStatus');
 const manualMeta = $('manualMeta');
 const memoryCountMeta =$('memoryCountMeta');
-const schoolAiStatus = $('schoolAiStatus');
+const webAiStatus = $('webAiStatus');
+const localAiStatus = $('localAiStatus');
 const chkAutoPilot =$('chkAutoPilot');
 const recallQuery = $('recallQuery');
 const recallResults =$('recallResults');
@@ -271,7 +272,7 @@ chrome.runtime.onMessage.addListener((msg) => {
 
 $('btnPing')?.addEventListener('click', async () => {
   await connectionReady;
-  await checkSchoolAi();
+  await checkWebAi();
   await checkBridge(true);
 });
 

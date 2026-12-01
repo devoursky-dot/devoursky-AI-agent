@@ -1,7 +1,7 @@
 import { schoolAiHealth, schoolJobStatus, startSchoolJob, uploadSchoolInput, downloadSchoolResult, getSchoolFile } from './school-ai.js';
 import { LOCAL_BRIDGE_URL, connectLocalBridge, resetLocalBridge } from './local-bridge-auth.js';
 
-const AGENT_VERSION = '2.7.5';
+const AGENT_VERSION = '2.7.6';
 let consecutiveAutoErrors = 0;
 const MAX_AUTO_ERRORS = 3;
 let isAutoRunning = false;
