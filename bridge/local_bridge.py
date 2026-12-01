@@ -11,6 +11,7 @@ import urllib.request
 import subprocess
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -55,6 +56,25 @@ MULTIMODAL_DIR = Path(r"E:\AI_Multimodal_Cache") if os.path.exists(r"E:\\") else
 MODEL_CACHE_DIR = Path(r"E:\AI_Models") if os.path.exists(r"E:\\") else (WORKSPACE_ROOT / "ai_models")
 TTS_DIR = MULTIMODAL_DIR / "TTS_Audio"
 AIDER_EXE = r"C:\work\Ai_Agent\venv_aider\Scripts\aider.exe"
+ACTIVITY_LOCK = threading.Lock()
+ACTIVITY_SEQ = 0
+ACTIVITY_LOG = deque(maxlen=150)
+
+
+def log_activity(source: str, message: str, state: str = "info"):
+    global ACTIVITY_SEQ
+    with ACTIVITY_LOCK:
+        ACTIVITY_SEQ += 1
+        ACTIVITY_LOG.append({
+            "seq": ACTIVITY_SEQ,
+            "time": time.strftime("%H:%M:%S"),
+            "source": source,
+            "state": state,
+            "message": str(message)[:300]
+        })
+    print(f"[{source}] {message}", flush=True)
+
+
 OLLAMA_EXE = Path(os.environ.get("LOCALAPPDATA", "")) / r"Programs\Ollama\ollama.exe"
 
 os.environ.setdefault("HF_HOME", str(MODEL_CACHE_DIR / "huggingface"))
@@ -257,6 +277,7 @@ def run_aider_safe(payload: dict) -> dict:
 
 
 def analyze_image_ollama(image_path: Path, prompt: str, model: str = "qwen2.5vl:3b") -> dict:
+    log_activity("LocalAI", f"{model} 이미지 분석 시작 ({image_path.name})", "running")
     ensure_ollama()
     img_b64 = base64.b64encode(image_path.read_bytes()).decode("ascii")
     last_err = "Unknown error"
@@ -323,7 +344,18 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if not self._authorized():
             self._send_json(401, {"ok": False, "error": "Unauthorized"})
             return
-        if self.path.rstrip("/") == "/health":
+        if self.path.startswith("/activity-log"):
+            since = 0
+            if "since=" in self.path:
+                try:
+                    since = int(self.path.split("since=", 1)[1].split("&", 1)[0])
+                except Exception:
+                    since = 0
+            with ACTIVITY_LOCK:
+                items = [it for it in ACTIVITY_LOG if it["seq"] > since]
+                seq = ACTIVITY_SEQ
+            self._send_json(200, {"ok": True, "seq": seq, "items": items})
+        elif self.path.rstrip("/") == "/health":
             self._send_json(200, {
                 "ok": True,
                 "version": VERSION,
@@ -473,8 +505,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def _execute(self, payload, respond):
         action = payload.get("action")
         try:
+            if action not in ("ping", "get_system_status"):
+                log_activity("Bridge", f"{action} 실행 중...", "running")
             if action == "ping":
                 stats = memory_engine.get_memory_stats()
+                ol = get_ollama_status()
                 respond(200, {
                     "ok": True,
                     "version": VERSION,
@@ -488,7 +523,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "totalMemories": stats["totalMemories"],
                     "visionModel": "qwen2.5vl:3b",
                     "audioModel": "faster-whisper-large-v3-turbo",
-                    "ttsModel": "edge-tts"
+                    "ttsModel": "edge-tts",
+                    "ollamaRunning": ol.get("running", False),
+                    "ollamaModels": ol.get("models", [])
                 })
 
             elif action == "get_system_status":
@@ -875,7 +912,7 @@ def _start_memory_hygiene_scheduler():
                     mod = importlib.util.module_from_spec(spec)
                     spec.loader.exec_module(mod)
                     res = mod.run({"dryRun": False, "maxEmbed": 10})
-                    print(f"[MemoryHygiene] {json.dumps(res, ensure_ascii=False)}", flush=True)
+                    log_activity("MemoryHygiene", f"정제 완료 ({res.get('totalBefore')}→{res.get('totalAfter')}건)", "ok")
                 cs_target = BRIDGE_DIR / "plugins" / "cloud_sync.py"
                 if cs_target.is_file() and (memory_engine.VAULT_ROOT / "firebase_service_account.json").is_file():
                     cs_spec = importlib.util.spec_from_file_location("cloud_sync", str(cs_target))
@@ -900,7 +937,7 @@ def _start_cloud_sync_scheduler():
                     cs_mod = importlib.util.module_from_spec(cs_spec)
                     cs_spec.loader.exec_module(cs_mod)
                     cs_res = cs_mod.run({"mode": "both", "pushLimit": 40, "pullLimit": 80, "timeout": 15})
-                    print(f"[CloudSync-15m] {json.dumps(cs_res, ensure_ascii=False)}", flush=True)
+                    log_activity("CloudSync", f"15분 자동 동기화 완료 (push={cs_res.get('pushedMemories')}, pull={cs_res.get('pulledMemories')})", "ok")
             except Exception as exc:
                 print(f"[CloudSync-15m] error: {exc}", flush=True)
             time.sleep(900)

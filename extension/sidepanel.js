@@ -259,7 +259,37 @@ $('btnClearAiIo')?.addEventListener('click', () => {
   chrome.storage.session.set({ aiIoHistory: [] }).catch(() => {});
 });
 
+let lastActivitySeq = 0;
+function appendActivityLine(entry) {
+  if (!entry || !entry.message || !logArea) return;
+  const line = `[${entry.time || new Date().toLocaleTimeString()}] [${entry.source || 'Bridge'}] ${entry.message}`;
+  logArea.value = `${line}\n${logArea.value}`.slice(0, 16000);
+  if (entry.source === 'LocalAI' && localAiStatus) {
+    if (entry.state === 'running') {
+      localAiStatus.textContent = entry.message;
+      localAiStatus.className = 'status-warn';
+    } else {
+      localAiStatus.textContent = entry.message;
+      localAiStatus.className = 'status-ok';
+    }
+  }
+}
+async function pollBridgeActivity() {
+  try {
+    const res = await sendRuntimeAsync({ type: 'GET_ACTIVITY_LOG', since: lastActivitySeq });
+    if (res?.ok && Array.isArray(res.items) && res.items.length) {
+      res.items.forEach(appendActivityLine);
+    }
+    if (typeof res?.seq === 'number' && res.seq > lastActivitySeq) {
+      lastActivitySeq = res.seq;
+    }
+  } catch {}
+}
+setInterval(pollBridgeActivity, 2000);
+void pollBridgeActivity();
+
 chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type === 'BRIDGE_ACTIVITY_EVENT') appendActivityLine(msg.entry);
   if (msg?.type === 'AI_IO_EVENT') renderAiIoEntry(msg.entry);
   if (msg?.type === 'BATCH_COMPLETED_EVENT') {
     if (msg.report?.circuitBreakerTripped && chkAutoPilot) {

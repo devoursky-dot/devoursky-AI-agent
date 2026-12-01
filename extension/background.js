@@ -1,7 +1,7 @@
 import { schoolAiHealth, schoolJobStatus, startSchoolJob, uploadSchoolInput, downloadSchoolResult, getSchoolFile } from './school-ai.js';
 import { LOCAL_BRIDGE_URL, connectLocalBridge, resetLocalBridge } from './local-bridge-auth.js';
 
-const AGENT_VERSION = '2.7.7';
+const AGENT_VERSION = '2.7.8';
 let consecutiveAutoErrors = 0;
 const MAX_AUTO_ERRORS = 3;
 let isAutoRunning = false;
@@ -322,6 +322,7 @@ async function runActionBatch(batch, explicitTabId = null, sourceAiTabId = null)
   for (let i = 0; i < actions.length; i++) {
     const step = actions[i];
     const act = step?.action;
+    chrome.runtime.sendMessage({ type: 'BRIDGE_ACTIVITY_EVENT', entry: { time: new Date().toLocaleTimeString(), source: '실행', state: 'running', message: `▶ [${i + 1}/${actions.length}] ${act} 시작` } }).catch(() => {});
     let stepResult;
     try {
       if (act === 'list_tabs') {
@@ -535,6 +536,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     checkBridges()
       .then(sendResponse)
       .catch(err => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+  if (msg.type === 'GET_ACTIVITY_LOG') {
+    (async () => {
+      const token = await getBridgeToken();
+      if (!token) return { ok: false, items: [] };
+      const res = await fetch(`http://127.0.0.1:18961/activity-log?since=${Number(msg.since || 0)}`, {
+        headers: { 'X-Bridge-Token': token }
+      });
+      return await res.json();
+    })().then(sendResponse).catch(() => sendResponse({ ok: false, items: [] }));
     return true;
   }
 });
