@@ -32,9 +32,17 @@ if (-not (Test-Path $ollamaExe)) {
     Write-Host '[설치] Ollama가 없어 자동 설치를 시도합니다...' -ForegroundColor Yellow
     $winget = Get-Command winget -ErrorAction SilentlyContinue
     if ($winget) {
-        winget install -e --id Ollama.Ollama --accept-source-agreements --accept-package-agreements
+        winget install -e --id Ollama.Ollama --source winget --accept-source-agreements --accept-package-agreements
         $ollamaExe = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
-    } else {
+    }
+    if (-not (Test-Path $ollamaExe)) {
+        Write-Host '[설치] 공식 OllamaSetup.exe 다운로드 및 자동 설치 중...' -ForegroundColor Yellow
+        $setupExe = Join-Path $env:TEMP 'OllamaSetup.exe'
+        Invoke-WebRequest -Uri 'https://ollama.com/download/OllamaSetup.exe' -OutFile $setupExe
+        Start-Process -FilePath $setupExe -ArgumentList '/VERYSILENT','/NORESTART' -Wait
+        $ollamaExe = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
+    }
+    if (-not (Test-Path $ollamaExe)) {
         Write-Host '[안내] winget을 찾지 못했습니다. https://ollama.com/download 에서 Ollama를 수동 설치하세요.' -ForegroundColor Yellow
     }
 }
