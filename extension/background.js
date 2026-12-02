@@ -8,6 +8,97 @@ let isAutoRunning = false;
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
+const BADGE_STYLES = {
+  run:  { text: 'RUN',  color: '#2563eb', title: 'devoursky-AI-agent: 명령 실행 중...' },
+  auto: { text: 'AUTO', color: '#0284c7', title: 'devoursky-AI-agent: 브릿지 정상 · 오토파일럿 ON' },
+  on:   { text: 'ON',   color: '#059669', title: 'devoursky-AI-agent: 브릿지 정상 · 대기 중' },
+  warn: { text: 'WARN', color: '#d97706', title: 'devoursky-AI-agent: 주의' },
+  err:  { text: 'ERR',  color: '#dc2626', title: 'devoursky-AI-agent: 실행 오류' },
+  off:  { text: 'OFF',  color: '#dc2626', title: 'devoursky-AI-agent: 브릿지 연결 끊김' }
+};
+
+let lastAlertKey = '';
+let alertPopupWindowId = null;
+
+async function openAlertPopup(kind, detail = '') {
+  const key = `${kind}:${detail}`;
+  const alertPayload = { kind, detail: String(detail || ''), time: new Date().toLocaleTimeString() };
+  await chrome.storage.local.set({ lastAlertInfo: alertPayload }).catch(() => {});
+  if (alertPopupWindowId != null) {
+    try {
+      await chrome.windows.get(alertPopupWindowId);
+      await chrome.windows.update(alertPopupWindowId, { focused: true });
+      lastAlertKey = key;
+      return;
+    } catch { alertPopupWindowId = null; }
+  }
+  if (lastAlertKey === key) return;
+  lastAlertKey = key;
+  try {
+    const win = await chrome.windows.create({
+      url: chrome.runtime.getURL('alert-popup.html'),
+      type: 'popup',
+      width: 400,
+      height: 255,
+      focused: true
+    });
+    alertPopupWindowId = win?.id ?? null;
+  } catch {}
+}
+
+chrome.windows.onRemoved.addListener((winId) => {
+  if (winId === alertPopupWindowId) alertPopupWindowId = null;
+});
+
+async function setActionBadge(kind, detail = '') {
+  const st = BADGE_STYLES[kind] || BADGE_STYLES.off;
+  const title = detail ? `${st.title} — ${String(detail).slice(0, 120)}` : st.title;
+  await chrome.action.setBadgeText({ text: st.text }).catch(() => {});
+  await chrome.action.setBadgeBackgroundColor({ color: st.color }).catch(() => {});
+  await chrome.action.setBadgeTextColor({ color: '#ffffff' }).catch(() => {});
+  await chrome.action.setTitle({ title }).catch(() => {});
+  if (kind === 'warn' || kind === 'err' || kind === 'off') {
+    await openAlertPopup(kind, detail || st.title);
+  } else if (kind === 'on' || kind === 'auto') {
+    lastAlertKey = '';
+  }
+}
+
+async function refreshBridgeBadge() {
+  try {
+    const [pingRes, cfg] = await Promise.all([
+      requestBridge('/exec', { action: 'ping' }, 3500),
+      getConfig()
+    ]);
+    if (pingRes && pingRes.ok === true) {
+      await setActionBadge(cfg.autoPilot ? 'auto' : 'on');
+      return true;
+    }
+    await setActionBadge('err', pingRes?.error || '브릿지 응답 오류');
+    return false;
+  } catch (err) {
+    await setActionBadge('off', err?.message || '연결 실패');
+    return false;
+  }
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.alarms.create('bridge_health_check', { periodInMinutes: 1 });
+  void refreshBridgeBadge();
+});
+chrome.runtime.onStartup.addListener(() => {
+  chrome.alarms.create('bridge_health_check', { periodInMinutes: 1 });
+  void refreshBridgeBadge();
+});
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm?.name === 'bridge_health_check') void refreshBridgeBadge();
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.autoPilot) void refreshBridgeBadge();
+});
+chrome.alarms.create('bridge_health_check', { periodInMinutes: 1 });
+void refreshBridgeBadge();
+
 async function getConfig() {
   const cfg = await chrome.storage.local.get({
     pcName: 'LocalPC',
@@ -435,6 +526,12 @@ async function reportToAiTab(reportObj, autoSubmit = false, preferredTabId = nul
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === 'CHECK_BRIDGE_NOW') {
+    refreshBridgeBadge()
+      .then((ok) => sendResponse({ ok, error: ok ? '' : '로컬 브릿지(18961) 연결 실패' }))
+      .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
+    return true;
+  }
   if (msg.type === 'RUN_BATCH') {
     const fromSidePanel = sender.url === chrome.runtime.getURL('sidepanel.html');
     if (!fromSidePanel && sender.tab && (!isSupportedAiUrl(sender.url) || (!Array.isArray(msg.batch?.actions) || msg.batch.actions.some(step => step?.action !== 'save_chat_batch')))) {
@@ -442,15 +539,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return false;
     }
     const preferredAiTabId = isSupportedAiUrl(sender?.tab?.url) ? sender.tab.id : null;
+    const isQuietBackup = Array.isArray(msg.batch?.actions) && msg.batch.actions.every(s => s?.action === 'save_chat_batch');
+    if (!isQuietBackup) void setActionBadge('run');
     runActionBatch(msg.batch, msg.explicitTabId || null, preferredAiTabId)
       .then(async (report) => {
         if (msg.injectToGemini || msg.injectToAi) {
           const cfg = await getConfig();
           await reportToAiTab(report, msg.autoSubmit ?? cfg.autoSubmitResult, preferredAiTabId).catch(() => {});
         }
+        const failStep = (report.results || []).find(r => r.result && r.result.ok === false);
+        if (failStep) {
+          await setActionBadge('err', `${failStep.action}: ${failStep.result.error || '실패'}`);
+        } else if (!isQuietBackup) {
+          void refreshBridgeBadge();
+        }
         sendResponse(report);
       })
-      .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      .catch((err) => {
+        void setActionBadge('err', err?.message || err);
+        sendResponse({ ok: false, error: String(err?.message || err) });
+      });
     return true;
   }
   if (msg.type === 'PASTE_IMAGE_TO_GEMINI' || msg.type === 'PASTE_IMAGE_TO_AI') {
@@ -498,21 +606,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ ok: false, skipped: true, reason: 'autopilot_off' });
           return;
         }
+        void setActionBadge('run');
         const report = await runActionBatch(msg.batch, null, sourceAiTabId);
-        const hasError = report.results.some(r => r.result && r.result.ok === false);
+        const failStep = report.results.find(r => r.result && r.result.ok === false);
+        const hasError = Boolean(failStep);
         consecutiveAutoErrors = hasError ? consecutiveAutoErrors + 1 : 0;
         if (consecutiveAutoErrors >= MAX_AUTO_ERRORS) {
           await chrome.storage.local.set({ autoPilot: false });
           consecutiveAutoErrors = 0;
+          await setActionBadge('warn', '연속 3회 실패로 오토파일럿 일시정지');
           const aiTabs = await findAllAiTabs();
           for (const t of aiTabs) sendMessageToTabSafe(t.id, { type: 'SET_AUTO_WATCH', enabled: false }).catch(() => {});
           chrome.runtime.sendMessage({ type: 'BATCH_COMPLETED_EVENT', report: { ...report, circuitBreakerTripped: '연속 3회 실패로 오토파일럿이 안전 일시정지되었습니다.' } }).catch(() => {});
         } else {
           await reportToAiTab(report, cfg.autoSubmitResult, sourceAiTabId).catch(() => {});
+          if (failStep) await setActionBadge('err', `${failStep.action}: ${failStep.result.error || '실패'}`);
+          else void refreshBridgeBadge();
           chrome.runtime.sendMessage({ type: 'BATCH_COMPLETED_EVENT', report }).catch(() => {});
         }
         sendResponse({ ok: true, report });
       } catch (err) {
+        await setActionBadge('err', err?.message || err);
         sendResponse({ ok: false, error: String(err?.message || err) });
       } finally {
         isAutoRunning = false;

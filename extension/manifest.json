@@ -9,6 +9,7 @@
     "scripting",
     "sidePanel",
     "storage",
+    "alarms",
     "clipboardRead",
     "downloads",
     "nativeMessaging"
