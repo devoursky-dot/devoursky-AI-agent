@@ -21,6 +21,13 @@ def should_skip(path: pathlib.Path) -> bool:
     for part in path.parts:
         if part in EXCLUDE_NAMES:
             return True
+    name = path.name.lower()
+    if name.startswith('settings.json.backup-') or name.startswith('settings.json.bak'):
+        return True
+    if name.endswith(('.pid', '.key', '.pem', '.p12', '.pfx')):
+        return True
+    if name in ('.env', '.env.local', 'service-account.json', 'credentials.json'):
+        return True
     return path.suffix.lower() in EXCLUDE_SUFFIXES
 
 file_count = 0

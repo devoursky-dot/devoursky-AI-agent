@@ -1,7 +1,7 @@
-{
+﻿{
   "manifest_version": 3,
-  "name": "devoursky-AI-agent v3.0 (Canary 18971)",
-  "version": "3.0.0",
+  "name": "devoursky-AI-agent v3.1 (Canary 18971)",
+  "version": "3.1.0",
   "description": "Gemini·ChatGPT·Claude 다중 AI 연동, 상단 햄버거 메뉴 UI, 화면 캡처, 매뉴얼·기억 저장소 에이전트",
   "permissions": [
     "activeTab",
@@ -12,7 +12,8 @@
     "alarms",
     "clipboardRead",
     "downloads",
-    "nativeMessaging"
+    "nativeMessaging",
+    "debugger"
   ],
   "host_permissions": [
     "http://127.0.0.1/*",
@@ -32,7 +33,7 @@
     "default_path": "sidepanel.html"
   },
   "action": {
-    "default_title": "devoursky-AI-agent v3.0 (18971)"
+    "default_title": "devoursky-AI-agent v3.1 (18971)"
   },
   "content_scripts": [
     {

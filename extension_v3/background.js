@@ -1,4 +1,4 @@
-import { schoolAiHealth, schoolJobStatus, startSchoolJob, uploadSchoolInput, downloadSchoolResult, getSchoolFile } from './school-ai.js';
+﻿import { schoolAiHealth, schoolJobStatus, startSchoolJob, uploadSchoolInput, downloadSchoolResult, getSchoolFile } from './school-ai.js';
 import { LOCAL_BRIDGE_URL, connectLocalBridge, resetLocalBridge, stopLocalBridge } from './local-bridge-auth.js';
 
 const AGENT_VERSION = chrome.runtime.getManifest().version;
@@ -463,6 +463,80 @@ async function runActionBatch(batch, explicitTabId = null, sourceAiTabId = null)
         workingTabId = tab.id;
         stepResult = await waitForOpenedPage(workingTabId);
         if (stepResult.ok) await rememberWorkingTab(workingTabId);
+      } else if (act === 'navigate' || act === 'goto') {
+        const tabId = step.tabId == null ? workingTabId : Number(step.tabId);
+        if (!Number.isInteger(tabId) || tabId <= 0) throw new Error('대상 tabId를 지정하세요.');
+        const url = parseWebAddress(step.url);
+        await chrome.tabs.update(tabId, { url, active: step.active !== false });
+        workingTabId = tabId;
+        stepResult = await waitForOpenedPage(tabId);
+        if (stepResult.ok) await rememberWorkingTab(tabId);
+      } else if (act === 'reload_tab' || act === 'reload') {
+        const tabId = step.tabId == null ? workingTabId : Number(step.tabId);
+        if (!Number.isInteger(tabId) || tabId <= 0) throw new Error('대상 tabId를 지정하세요.');
+        await chrome.tabs.reload(tabId, { bypassCache: step.bypassCache !== false });
+        await new Promise(r => setTimeout(r, 250));
+        workingTabId = tabId;
+        stepResult = await waitForOpenedPage(tabId);
+        if (stepResult.ok) await rememberWorkingTab(tabId);
+      } else if (act === 'close_tab') {
+        const tabId = step.tabId == null ? workingTabId : Number(step.tabId);
+        if (!Number.isInteger(tabId) || tabId <= 0) throw new Error('닫을 tabId를 지정하세요.');
+        await chrome.tabs.remove(tabId);
+        if (workingTabId === tabId) workingTabId = null;
+        stepResult = { ok: true, closedTabId: tabId };
+      } else if (act === 'focus_tab') {
+        const tabId = step.tabId == null ? workingTabId : Number(step.tabId);
+        if (!Number.isInteger(tabId) || tabId <= 0) throw new Error('포커스할 tabId를 지정하세요.');
+        const tab = await chrome.tabs.get(tabId);
+        await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+        await chrome.tabs.update(tabId, { active: true });
+        workingTabId = tabId;
+        await rememberWorkingTab(tabId);
+        stepResult = { ok: true, ...tabInfo({ ...tab, active: true }) };
+      } else if (act === 'evaluate_js' || act === 'eval_js') {
+        const tabId = step.tabId == null ? workingTabId : Number(step.tabId);
+        if (!Number.isInteger(tabId) || tabId <= 0) throw new Error('먼저 웹 탭을 열거나 tabId를 지정하세요.');
+        const tab = await chrome.tabs.get(tabId);
+        if (!isWebTab(tab)) throw new Error('HTTP(S) 웹 탭에서만 JS를 실행할 수 있습니다.');
+        const code = String(step.code ?? step.expression ?? step.script ?? '').trim();
+        if (!code) throw new Error('실행할 code 또는 expression이 비어 있습니다.');
+        const world = step.world === 'ISOLATED' ? 'ISOLATED' : 'MAIN';
+        try {
+          const execRes = await chrome.scripting.executeScript({
+            target: { tabId },
+            world,
+            func: async (src) => {
+              const fn = new Function('return (async () => { return (' + src + '); })()');
+              try {
+                return { ok: true, value: await fn() };
+              } catch (syntaxErr) {
+                const fnBlock = new Function('return (async () => {' + src + '})()');
+                return { ok: true, value: await fnBlock() };
+              }
+            },
+            args: [code]
+          });
+          const out = execRes?.[0]?.result;
+          stepResult = out && typeof out === 'object' ? { tabId, url: tab.url, ...out } : { ok: true, tabId, url: tab.url, value: out };
+        } catch (scriptErr) {
+          const debuggee = { tabId };
+          try {
+            await chrome.debugger.attach(debuggee, '1.3');
+            const evalOut = await chrome.debugger.sendCommand(debuggee, 'Runtime.evaluate', {
+              expression: code,
+              awaitPromise: true,
+              returnByValue: true
+            });
+            if (evalOut?.exceptionDetails) {
+              stepResult = { ok: false, tabId, error: evalOut.exceptionDetails.text || 'JS 실행 예외', details: evalOut.exceptionDetails };
+            } else {
+              stepResult = { ok: true, tabId, url: tab.url, viaDebugger: true, value: evalOut?.result?.value };
+            }
+          } finally {
+            await chrome.debugger.detach(debuggee).catch(() => {});
+          }
+        }
       } else if (V261_ACTIONS.has(act)) {
         stepResult = await v261Execute(step);
       } else if (act === 'get_browser_context') {
@@ -503,7 +577,7 @@ async function runActionBatch(batch, explicitTabId = null, sourceAiTabId = null)
           saveError = err.message;
         }
         stepResult = { ok: true, capturedUrl: shot.capturedUrl, capturedTitle: shot.capturedTitle, width: shot.width, height: shot.height, sizeKB: shot.sizeKB, savedPath, ...(saveError ? { saveError } : {}), base64DataUrl: step.includeBase64 ? shot.base64DataUrl : savedPath ? '[stored_in_panel_and_bridge]' : '[stored_in_panel]' };
-      } else if (['read_tab','click','input','select','scroll','wait','get_rect','apps_script_write','apps_script_run'].includes(act)) {
+      } else if (['read_tab','click','dblclick','hover','mouse_drag','input','key_press','keyboard','select','scroll','wait','wait_for_selector','get_rect','get_dom','inspect_dom','page_metrics','apps_script_write','apps_script_run'].includes(act)) {
         const tabId = step.tabId == null ? workingTabId : Number(step.tabId);
         if (!Number.isInteger(tabId) || tabId <= 0) throw new Error('먼저 웹 탭을 열거나 select_tab으로 지정하세요.');
         try {

@@ -1,4 +1,4 @@
-import os
+﻿import os
 import secrets
 import shutil
 import re
@@ -34,7 +34,7 @@ from school_ai_link import MAX_FILE, PREFIX as SCHOOL_AI_PREFIX, SchoolAiLink
 SCHOOL_AI = SchoolAiLink()
 
 import env_config
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 HOST = env_config.HOST
 PORT = env_config.BRIDGE_PORT
 from auth_store import load_or_create_token
@@ -933,6 +933,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "totalMemories": stats.get("totalMemories", 0),
                     "configFile": str(_STORAGE_CFG_PATH)
                 })
+
+            elif action == "cdp_targets":
+                import urllib.request as _ur
+                port = int(payload.get("port", 9222))
+                with _ur.urlopen(f"http://127.0.0.1:{port}/json", timeout=3) as resp:
+                    targets = json.loads(resp.read().decode("utf-8", errors="replace"))
+                respond(200, {"ok": True, "port": port, "targets": targets})
 
             else:
                 respond(400, {"ok": False, "error": f"Unsupported action: {action}"})
