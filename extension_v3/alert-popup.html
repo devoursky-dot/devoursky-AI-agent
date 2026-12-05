@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>devoursky-AI-agent 상태 알림</title>
+  <style>
+    body { font-family: 'Malgun Gothic', sans-serif; margin: 0; padding: 14px; background: #0f172a; color: #f8fafc; font-size: 13px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; }
+    .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .badge { font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 999px; color: #fff; }
+    .badge.warn { background: #d97706; }
+    .badge.err, .badge.off { background: #dc2626; }
+    .badge.ok { background: #059669; }
+    .time { font-size: 11px; color: #94a3b8; }
+    .msg { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px; font-size: 12px; line-height: 1.5; color: #fca5a5; white-space: pre-wrap; word-break: break-word; max-height: 95px; overflow-y: auto; margin-bottom: 10px; }
+    .msg.warn { color: #fde68a; }
+    .msg.ok { color: #6ee7b7; }
+    .btns { display: grid; grid-template-columns: 1fr 1fr 70px; gap: 6px; }
+    button { border: none; border-radius: 7px; padding: 8px 10px; font-size: 12px; font-weight: bold; cursor: pointer; color: #fff; background: #2563eb; }
+    button.sec { background: #334155; }
+    button.ghost { background: #1e293b; border: 1px solid #475569; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="head">
+      <span id="statusBadge" class="badge err">ERR</span>
+      <span id="statusTime" class="time"></span>
+    </div>
+    <div id="statusTitle" style="font-weight:bold;margin-bottom:6px;">브릿지 상태 이상 감지</div>
+    <div id="statusDetail" class="msg">확인 중...</div>
+    <div class="btns">
+      <button id="btnRecheck" type="button">🔄 재연결 확인</button>
+      <button id="btnOpenSide" type="button" class="sec">📑 사이드바 열기</button>
+      <button id="btnClose" type="button" class="ghost">닫기</button>
+    </div>
+  </div>
+  <script src="alert-popup.js"></script>
+</body>
+</html>

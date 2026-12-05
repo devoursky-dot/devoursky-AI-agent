@@ -8,11 +8,12 @@ DIST.mkdir(exist_ok=True)
 ZIP_NAME = f'GNFLHS-AI-Agent-v{VERSION}.zip'
 ZIP_PATH = DIST / ZIP_NAME
 
-INCLUDE_DIRS = ['bridge', 'extension', 'school-ai-server']
+INCLUDE_DIRS = ['bridge', 'extension', 'extension_v3', 'school-ai-server']
 INCLUDE_FILES = ['VERSION', 'install.ps1', 'README_사용방법.txt']
 EXCLUDE_NAMES = {
-    '__pycache__', 'logs', 'vault', 'bridge_pids.json', 'storage_config.json',
-    'native-host.json', 'native-host.cmd', 'settings.json', 'server.log'
+    '__pycache__', 'logs', 'vault', 'bridge_pids.json', 'bridge_v2_18971.pid', 'storage_config.json',
+    'native-host.json', 'native-host.cmd', 'native-host-v3.json', 'native-host-v3.cmd',
+    'settings.json', 'server.log', 'bridge_v2.log'
 }
 EXCLUDE_SUFFIXES = {'.bak', '.log', '.pyc', '.tmp', '.sqlite', '.sqlite-wal', '.sqlite-shm'}
 

@@ -1,0 +1,1 @@
+{"name": "com.gnflhs.bridge_v3", "description": "GNFLHS Canary v3 local bridge connector (port 18971)", "path": "C:\\AI-agent\\bridge\\native-host-v3.cmd", "type": "stdio", "allowed_origins": ["chrome-extension://ddblnjkahmcphccjdceccfcacihanjdp/"]}

@@ -94,4 +94,10 @@ if (Test-Path $pyw) {
 Write-Host ''
 Write-Host '[완료] devoursky-AI-agent 관리자 창이 실행되었습니다.' -ForegroundColor Green
 Write-Host '1) 관리자 창에서 [브릿지 모두 시작] 클릭'
-Write-Host ('2) Chrome 주소창에 chrome://extensions 입력 -> 개발자 모드 ON -> 압축해제된 확장 프로그램 로드 -> ' + (Join-Path $Root 'extension') + ' 선택')
+$extV3 = Join-Path $Root 'extension_v3'
+$bridgeDir = Join-Path $Root 'bridge'
+if (Test-Path $extV3) {
+    python -c "import sys; sys.path.insert(0, r'$bridgeDir'); import native_bridge_v3; native_bridge_v3.register(r'$extV3', sys.executable)" 2>$null
+    Write-Host '[등록] v3.0 카나리 Native Messaging 자동 연결 등록 완료' -ForegroundColor Green
+}
+Write-Host ('2) Chrome 주소창에 chrome://extensions 입력 -> 개발자 모드 ON -> 압축해제된 확장 프로그램 로드 -> ' + $extV3 + ' (또는 ' + (Join-Path $Root 'extension') + ') 선택')

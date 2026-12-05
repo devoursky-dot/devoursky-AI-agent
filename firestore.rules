@@ -10,6 +10,9 @@ service cloud.firestore {
     match /manuals/{docId} {
       allow read, write: if isOwner();
     }
+    match /summary_topics/{docId} {
+      allow read, write: if isOwner();
+    }
     match /sync_meta/{docId} {
       allow read, write: if isOwner();
     }
