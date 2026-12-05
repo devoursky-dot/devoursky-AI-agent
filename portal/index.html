@@ -44,6 +44,31 @@
     .item-body { margin-top:8px; font-size:12.5px; color:#cbd5e1; line-height:1.55; white-space:pre-wrap; word-break:break-word; max-height:58px; overflow:hidden; }
     .item.open .item-body { max-height:none; }
     .manual-box { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px; font-family:Consolas,monospace; font-size:12.5px; line-height:1.6; color:#e2e8f0; white-space:pre-wrap; word-break:break-word; max-height:70vh; overflow:auto; }
+    .tree-layout { display:grid; grid-template-columns:260px 1fr; gap:14px; align-items:start; }
+    @media (max-width:740px) { .tree-layout { grid-template-columns:1fr; } }
+    .tree-side { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:10px; max-height:72vh; overflow:auto; }
+    .tree-filter { width:100%; height:32px; padding:0 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px; margin-bottom:8px; outline:none; }
+    .tree-filter:focus { border-color:var(--accent); }
+    .tree-folder summary { list-style:none; display:flex; align-items:center; gap:6px; padding:5px 6px; border-radius:7px; font-size:12.5px; font-weight:700; color:var(--text); cursor:pointer; user-select:none; }
+    .tree-folder summary::-webkit-details-marker { display:none; }
+    .tree-folder summary:hover { background:rgba(255,255,255,.04); }
+    .tree-folder .chev { display:inline-block; font-size:10px; color:var(--muted); transition:transform .15s; }
+    .tree-folder[open] > summary .chev { transform:rotate(90deg); }
+    .tree-children { padding-left:14px; margin-top:2px; display:flex; flex-direction:column; gap:2px; border-left:1px solid var(--border); margin-left:9px; }
+    .tree-node { display:flex; align-items:center; gap:7px; width:100%; text-align:left; background:transparent; border:none; min-height:30px; padding:5px 8px; border-radius:7px; font-size:12.5px; color:#cbd5e1; cursor:pointer; transition:.12s; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .tree-node:hover { background:#1e293b; color:var(--text); }
+    .tree-node.active { background:rgba(56,189,248,.13); color:var(--accent); font-weight:600; }
+    .tree-count { margin-left:auto; font-size:10.5px; color:var(--muted); background:var(--surface2); padding:1px 6px; border-radius:999px; }
+    .md-view { font-family:'Malgun Gothic',-apple-system,sans-serif; white-space:normal; font-size:13.5px; line-height:1.68; }
+    .md-view h1 { font-size:18px; margin:0 0 10px; color:#fff; border-bottom:1px solid var(--border); padding-bottom:6px; }
+    .md-view h2 { font-size:15px; margin:16px 0 8px; color:var(--accent); }
+    .md-view h3 { font-size:13.5px; margin:12px 0 6px; color:#e2e8f0; }
+    .md-view p, .md-view li { margin:4px 0; color:#cbd5e1; }
+    .md-view ul, .md-view ol { padding-left:20px; margin:6px 0; }
+    .md-view code { font-family:Consolas,monospace; font-size:12px; background:#090d16; color:#7dd3fc; padding:1px 5px; border-radius:4px; }
+    .md-view pre { background:#090d16; border:1px solid var(--border); border-radius:8px; padding:10px 12px; overflow:auto; margin:8px 0; }
+    .md-view pre code { background:none; padding:0; color:#e2e8f0; }
+    .md-view blockquote { border-left:3px solid var(--accent); padding-left:10px; color:var(--muted); margin:8px 0; }
     .empty { text-align:center; padding:42px 16px; color:var(--muted); font-size:13px; }
   </style>
 </head>
@@ -128,17 +153,25 @@
     </section>
 
     <section id="panel-summary" style="display:none;">
-      <div class="toolbar">
-        <span id="summaryMeta" class="item-meta" style="flex:1;"></span>
-        <button id="btnCopySummary" class="btn icon" type="button" data-tip="선택된 요약본 복사">
-          <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-        </button>
-        <button id="btnRefreshSummary" class="btn icon" type="button" data-tip="요약본 새로고침">
-          <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-        </button>
+      <div class="tree-layout">
+        <aside class="tree-side">
+          <input id="treeFilter" class="tree-filter" placeholder="문서 트리 검색..." />
+          <div id="treeNodes"></div>
+        </aside>
+        <div>
+          <div class="toolbar">
+            <span id="summaryMeta" class="item-meta" style="flex:1;"></span>
+            <button id="btnToggleMdRaw" class="btn" type="button" style="height:34px;padding:0 10px;font-size:12px;" data-tip="렌더 보기 / 원본 마크다운 전환">원본</button>
+            <button id="btnCopySummary" class="btn icon" type="button" data-tip="선택된 문서 복사">
+              <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <button id="btnRefreshSummary" class="btn icon" type="button" data-tip="요약본 새로고침">
+              <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+          </div>
+          <div id="summaryBox" class="manual-box md-view"></div>
+        </div>
       </div>
-      <div id="topicChips" class="toolbar" style="margin-top:-2px;margin-bottom:10px;"></div>
-      <div id="summaryBox" class="manual-box"></div>
     </section>
 
     <section id="panel-manual" style="display:none;">
@@ -260,25 +293,72 @@
           manualMeta.textContent = md.updated_at ? `업데이트: ${md.updated_at}` : "";
         }
         const gData = gSnap.exists() ? gSnap.data() : { content: "전체 기억 요약본이 아직 없습니다.", updated_at: "" };
-        const topicDocs = tSnap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
+        const topicDocs = tSnap.docs.map(d => ({ id: d.id, ...(d.data() || {}) })).sort((a, b) => String(a.id).localeCompare(String(b.id)));
         const sBox = document.getElementById("summaryBox");
         const sMeta = document.getElementById("summaryMeta");
-        const chips = document.getElementById("topicChips");
-        const showSummaryDoc = (label, content, updatedAt) => {
-          if (sBox) sBox.textContent = content || "";
-          if (sMeta) sMeta.textContent = `${label}${updatedAt ? ` · 업데이트: ${updatedAt}` : ""}`;
+        const treeEl = document.getElementById("treeNodes");
+        const filterEl = document.getElementById("treeFilter");
+        const toggleRawBtn = document.getElementById("btnToggleMdRaw");
+        let mdRawMode = false;
+        let currentDoc = { id: "GLOBAL_MEMORY_SUMMARY.md", title: "전체 요약본", content: gData.content || "", updated_at: gData.updated_at || "" };
+        const renderMdHtml = (src) => {
+          const blocks = [];
+          let txt = String(src || "").replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+            blocks.push(`<pre><code>${esc(code.trimEnd())}</code></pre>`);
+            return `@@CODE_${blocks.length - 1}@@`;
+          });
+          const lines = txt.split(/\r?\n/).map(line => {
+            const e = esc(line);
+            if (/^###\s+/.test(e)) return `<h3>${e.replace(/^###\s+/, "")}</h3>`;
+            if (/^##\s+/.test(e)) return `<h2>${e.replace(/^##\s+/, "")}</h2>`;
+            if (/^#\s+/.test(e)) return `<h1>${e.replace(/^#\s+/, "")}</h1>`;
+            if (/^>\s+/.test(e)) return `<blockquote>${e.replace(/^>\s+/, "")}</blockquote>`;
+            if (/^\s*[-*]\s+/.test(e)) return `<li>${e.replace(/^\s*[-*]\s+/, "")}</li>`;
+            if (/^\s*\d+\.\s+/.test(e)) return `<li>${e.replace(/^\s*\d+\.\s+/, "")}</li>`;
+            if (!e.trim()) return "<br/>";
+            return `<p>${e}</p>`;
+          }).join("");
+          return lines
+            .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+            .replace(/`([^`]+)`/g, "<code>$1</code>")
+            .replace(/@@CODE_(\d+)@@/g, (_, i) => blocks[Number(i)] || "");
         };
-        if (chips) {
-          const allItems = [{ id: "__global__", title: "전체 요약본", content: gData.content || "", updated_at: gData.updated_at || "" }, ...topicDocs];
-          chips.innerHTML = allItems.map((it, i) => `<button class="btn ${i === 0 ? "active" : ""}" data-topic-idx="${i}" type="button">${esc(it.title || it.id)}</button>`).join("");
-          chips.querySelectorAll("[data-topic-idx]").forEach(b => b.addEventListener("click", () => {
-            chips.querySelectorAll("[data-topic-idx]").forEach(x => x.classList.remove("active"));
-            b.classList.add("active");
-            const picked = allItems[Number(b.getAttribute("data-topic-idx"))];
-            if (picked) showSummaryDoc(picked.title || picked.id, picked.content, picked.updated_at);
+        const showSummaryDoc = (docObj) => {
+          currentDoc = docObj;
+          if (sBox) {
+            sBox.dataset.raw = docObj.content || "";
+            if (mdRawMode) { sBox.classList.remove("md-view"); sBox.textContent = docObj.content || ""; }
+            else { sBox.classList.add("md-view"); sBox.innerHTML = renderMdHtml(docObj.content || ""); }
+          }
+          if (sMeta) sMeta.textContent = `${docObj.title || docObj.id}${docObj.updated_at ? ` · ${docObj.updated_at}` : ""}`;
+        };
+        const allItems = [{ id: "GLOBAL_MEMORY_SUMMARY.md", title: "GLOBAL_MEMORY_SUMMARY.md", content: gData.content || "", updated_at: gData.updated_at || "", root: true }, ...topicDocs];
+        const renderTree = () => {
+          if (!treeEl) return;
+          const q = (filterEl?.value || "").trim().toLowerCase();
+          const matchedTopics = topicDocs.filter(it => !q || String(it.id).toLowerCase().includes(q) || String(it.title || "").toLowerCase().includes(q));
+          const showRoot = !q || "global_memory_summary.md 전체 요약본".includes(q);
+          treeEl.innerHTML = `
+            ${showRoot ? `<button class="tree-node ${currentDoc.id === 'GLOBAL_MEMORY_SUMMARY.md' ? 'active' : ''}" data-tree-id="GLOBAL_MEMORY_SUMMARY.md" type="button">📄 GLOBAL_MEMORY_SUMMARY</button>` : ""}
+            <details class="tree-folder" open>
+              <summary><span class="chev">▶</span> 📁 Topics <span class="tree-count">${matchedTopics.length}</span></summary>
+              <div class="tree-children">
+                ${matchedTopics.map(it => `<button class="tree-node ${currentDoc.id === it.id ? 'active' : ''}" data-tree-id="${esc(it.id)}" type="button" title="${esc(it.id)}">📄 ${esc(it.id.replace(/\.md$/i, ''))}</button>`).join("") || `<span class="item-meta" style="padding:4px 6px;">없음</span>`}
+              </div>
+            </details>`;
+          treeEl.querySelectorAll("[data-tree-id]").forEach(btn => btn.addEventListener("click", () => {
+            const tid = btn.getAttribute("data-tree-id");
+            const picked = allItems.find(x => x.id === tid);
+            if (picked) { showSummaryDoc(picked); renderTree(); }
           }));
+        };
+        if (filterEl && !filterEl.dataset.bound) { filterEl.dataset.bound = "1"; filterEl.addEventListener("input", renderTree); }
+        if (toggleRawBtn && !toggleRawBtn.dataset.bound) {
+          toggleRawBtn.dataset.bound = "1";
+          toggleRawBtn.addEventListener("click", () => { mdRawMode = !mdRawMode; toggleRawBtn.textContent = mdRawMode ? "렌더" : "원본"; showSummaryDoc(currentDoc); });
         }
-        showSummaryDoc("전체 요약본", gData.content || "", gData.updated_at || "");
+        showSummaryDoc(allItems[0]);
+        renderTree();
       } catch (err) {
         memList.innerHTML = `<div class="empty">조회 오류: ${esc(err.message)}</div>`;
       }
@@ -342,7 +422,7 @@
     document.getElementById("btnRefreshCloud").addEventListener("click", loadCloudData);
     document.getElementById("btnRefreshManual").addEventListener("click", loadCloudData);
     document.getElementById("btnRefreshSummary")?.addEventListener("click", loadCloudData);
-    document.getElementById("btnCopySummary")?.addEventListener("click", async () => { await navigator.clipboard.writeText(document.getElementById("summaryBox")?.textContent || ""); });
+    document.getElementById("btnCopySummary")?.addEventListener("click", async () => { const b = document.getElementById("summaryBox"); await navigator.clipboard.writeText(b?.dataset.raw || b?.textContent || ""); });
     document.getElementById("btnCopyManual").addEventListener("click", async () => { await navigator.clipboard.writeText(manualBox.textContent || ""); });
     document.getElementById("btnCopyPs").addEventListener("click", async (e) => { await navigator.clipboard.writeText(PS_INSTALL); const b = e.currentTarget; b.style.color = "var(--ok)"; b.setAttribute("data-tip", "복사됨!"); setTimeout(() => { b.style.color = ""; b.setAttribute("data-tip", "PowerShell 원클릭 설치 명령 복사"); }, 1800); });
 
