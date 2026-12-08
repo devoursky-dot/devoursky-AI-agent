@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><style>
+body{font-family:sans-serif;width:300px;padding:12px;margin:0;font-size:13px}
+h3{margin:0 0 8px;font-size:15px}
+.box{background:#f4f6f8;padding:8px;border-radius:6px;margin-bottom:10px}
+button{width:100%;padding:7px;margin-bottom:6px;cursor:pointer;border:1px solid #ccc;border-radius:5px;background:#fff}
+button.primary{background:#1a73e8;color:#fff;border:none}
+label{display:flex;align-items:center;gap:6px;margin:6px 0}
+</style></head>
+<body>
+  <h3>GNFLHS Bridge v4.4</h3>
+  <div id="status" class="box">상태 확인 중...</div>
+  <label><input type="checkbox" id="chkEnabled" checked> 자동 실행 (18974)</label>
+  <label><input type="checkbox" id="chkAnti" checked> 헛소리 감지 자동 교정</label>
+  <button id="btnManual" class="primary">현재 AI창에 v4 매뉴얼 전송</button>
+  <button id="btnSwap">워커 무중단 교체 (Blue-Green)</button>
+  <script src="popup.js"></script>
+</body>
+</html>

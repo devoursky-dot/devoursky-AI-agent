@@ -588,34 +588,79 @@
     return Array.from(document.querySelectorAll('[contenteditable="true"], textarea')).find(isVisible) || null;
   }
 
+  function isBlockedPopupOrMenuButton(btn) {
+    if (!btn) return true;
+    const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
+    const txt = (btn.innerText || btn.textContent || '').trim().toLowerCase();
+    const combined = `${aria} ${txt}`;
+    if (['stop', '중지', 'voice', '음성', 'share', '공유', 'export', '내보내기', 'docs', 'gmail', 'attach', '첨부'].some(k => combined.includes(k))) {
+      return true;
+    }
+    if (btn.closest('[role="menu"], [role="dialog"]:not([data-testid*="composer"]), .cdk-overlay-pane')) {
+      return true;
+    }
+    return false;
+  }
+
+  function dismissObstructingPopups() {
+    document.querySelectorAll('.cdk-overlay-backdrop, [data-backdrop], .modal-backdrop').forEach(bd => {
+      if (bd && bd.offsetParent !== null) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+      }
+    });
+  }
+
   function findAiSendButton(composerEl = null) {
+    dismissObstructingPopups();
     const provider = getAiProvider();
-    const candidates = ['button[data-testid="send-button"]', 'button[aria-label*="Send Message"]', 'button[aria-label*="보내기"]', 'button[aria-label*="전송"]', 'button[aria-label*="Send"]', 'button.send-button'];
+    const isSidebarOrNav = (btn) => {
+      const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
+      const title = (btn.getAttribute('title') || '').toLowerCase();
+      const testid = (btn.getAttribute('data-testid') || '').toLowerCase();
+      const cls = (typeof btn.className === 'string' ? btn.className : '').toLowerCase();
+      const info = `${aria} ${title} ${testid} ${cls}`;
+      if (['sidebar', 'drawer', 'navigation', 'nav', 'menu', 'toggle', '사이드바', '메뉴', '목록', '열기', '닫기'].some(k => info.includes(k))) return true;
+      if (btn.closest('nav, aside, [role="navigation"]')) return true;
+      return false;
+    };
+    const candidates = [
+      'button[data-testid="send-button"]',
+      'button[aria-label*="Send Message"]',
+      'button[aria-label*="보내기"]',
+      'button[aria-label*="전송"]',
+      'button[aria-label*="Send"]',
+      'button.send-button'
+    ];
     for (const sel of candidates) {
       const btn = document.querySelector(sel);
-      if (btn && isVisible(btn) && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') return btn;
+      if (btn && isVisible(btn) && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true' && !isBlockedPopupOrMenuButton(btn) && !isSidebarOrNav(btn)) return btn;
     }
-    const form = composerEl?.closest('form');
-    if (form) {
-      const submitBtn = Array.from(form.querySelectorAll('button')).find(btn => {
-        if (!isVisible(btn) || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return false;
+    const containers = [
+      composerEl?.closest('form'),
+      composerEl?.closest('[class*="composer"], [class*="input"], [data-testid*="composer"]'),
+      composerEl?.parentElement?.parentElement?.parentElement
+    ].filter(Boolean);
+    for (const root of containers) {
+      const matched = Array.from(root.querySelectorAll('button')).find(btn => {
+        if (!isVisible(btn) || btn.disabled || btn.getAttribute('aria-disabled') === 'true' || isBlockedPopupOrMenuButton(btn) || isSidebarOrNav(btn)) return false;
         const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
-        if (aria.includes('stop') || aria.includes('중지') || aria.includes('voice') || aria.includes('음성')) return false;
-        return btn.type === 'submit';
+        const title = (btn.getAttribute('title') || '').toLowerCase();
+        const testid = (btn.getAttribute('data-testid') || '').toLowerCase();
+        if (['stop', '중지', 'voice', '음성', 'share', '공유', 'export', '내보내기'].some(k => `${aria} ${title} ${testid}`.includes(k))) return false;
+        if (btn.type === 'submit' || testid.includes('send') || aria.includes('send') || aria.includes('보내기') || aria.includes('전송') || title.includes('보내기') || title.includes('전송')) return true;
+        return false;
       });
-      if (submitBtn) return submitBtn;
+      if (matched) return matched;
     }
     if (provider === 'claude') {
-      const match = Array.from(document.querySelectorAll('button')).filter(b => isVisible(b) && !b.disabled).find(b => {
+      const match = Array.from(document.querySelectorAll('button')).filter(b => isVisible(b) && !b.disabled && !isBlockedPopupOrMenuButton(b) && !isSidebarOrNav(b)).find(b => {
         const lbl = (b.getAttribute('aria-label') || '').toLowerCase();
-        return lbl.includes('send') || lbl.includes('보내기');
+        return lbl.includes('send') || lbl.includes('보내기') || lbl.includes('전송');
       });
       if (match) return match;
     }
     return null;
-  }
-
-  function isAiStreaming() {
+  }  function isAiStreaming() {
     const stopBtn = document.querySelector('button[aria-label*="중지"], button[aria-label*="Stop"], button[data-testid="stop-button"]');
     return Boolean(stopBtn && isVisible(stopBtn));
   }
@@ -732,14 +777,27 @@
     const result = { ok: true, provider: getAiProvider() || 'unknown', injectedLength: payloadText.length };
     if (!autoSubmit) return { ...result, autoSubmitted: false, submitted: false };
 
-    for (let attempt = 0; attempt < 10; attempt++) {
+    for (let attempt = 0; attempt < 15; attempt++) {
       await new Promise(resolve => setTimeout(resolve, 150));
       const sendBtn = findAiSendButton(composer);
       if (sendBtn && !isDisabled(sendBtn)) {
         simulateClick(sendBtn);
-        return { ...result, autoSubmitted: true, submitted: true };
+        await new Promise(resolve => setTimeout(resolve, 200));
+        if (isAiStreaming() || !findAiSendButton(composer)) {
+          return { ...result, autoSubmitted: true, submitted: true };
+        }
       }
     }
+    try {
+      composer.focus();
+      for (const evType of ['keydown', 'keypress', 'keyup']) {
+        composer.dispatchEvent(new KeyboardEvent(evType, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
+      if (isAiStreaming() || !findAiSendButton(composer)) {
+        return { ...result, autoSubmitted: true, submitted: true, via: 'enter-fallback' };
+      }
+    } catch (_) {}
     return { ...result, ok: false, autoSubmitted: false, submitted: false,
       error: '입력란에 텍스트를 넣었지만 활성화된 전송 버튼을 찾지 못했습니다.' };
   }
@@ -1009,8 +1067,18 @@
         startAiAutoWatcher(true);
       }
     });
-    memorySyncTimer = setInterval(() => { syncAiChatsToVault(false).catch(() => {}); }, 8000);
-    setTimeout(() => { maybeAutoRemindNewChat().catch(() => {}); }, 1800);
-    setInterval(() => { maybeAutoRemindNewChat().catch(() => {}); }, 3500);
+    if (isAiChatPage()) {
+      memorySyncTimer = setInterval(() => {
+        if (!isContextValid()) { cleanupInvalidContext(); return; }
+        syncAiChatsToVault(false).catch(() => {});
+      }, 8000);
+      setTimeout(() => {
+        if (isContextValid()) maybeAutoRemindNewChat().catch(() => {});
+      }, 1800);
+      window.__gnflRemindTimer = setInterval(() => {
+        if (!isContextValid()) { clearInterval(window.__gnflRemindTimer); cleanupInvalidContext(); return; }
+        maybeAutoRemindNewChat().catch(() => {});
+      }, 3500);
+    }
   }
 })();

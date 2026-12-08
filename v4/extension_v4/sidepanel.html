@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#f1f5f9; --muted:#94a3b8; --ok:#22c55e; --run:#38bdf8; --warn:#f59e0b; --err:#ef4444; --pri:#2563eb; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:12px; font-family:'Segoe UI',sans-serif; background:var(--bg); color:var(--text); font-size:13px; display:flex; flex-direction:column; height:100vh; gap:9px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:7px; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .title { font-weight:700; font-size:14px; }
+  .pill { font-size:11px; font-weight:600; padding:3px 8px; border-radius:999px; background:#334155; color:var(--text); white-space:nowrap; }
+  .pill.ok { background:rgba(34,197,94,.18); color:var(--ok); }
+  .pill.run { background:rgba(56,189,248,.2); color:var(--run); }
+  .pill.warn { background:rgba(245,158,11,.2); color:var(--warn); }
+  .pill.err { background:rgba(239,68,68,.2); color:var(--err); }
+  .sub { font-size:11px; color:var(--muted); }
+  select { width:100%; padding:6px 8px; border-radius:6px; border:1px solid var(--border); background:#0b1220; color:var(--text); font-size:12px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+  button { padding:8px 9px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); cursor:pointer; font-size:12px; font-weight:600; }
+  button:hover:not(:disabled) { filter:brightness(1.15); }
+  button:disabled { opacity:0.55; cursor:wait; }
+  button.primary { background:var(--pri); border-color:var(--pri); color:#fff; }
+  button.mini { padding:3px 8px; font-size:11px; border-radius:6px; }
+  details { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:8px 10px; }
+  summary { cursor:pointer; font-weight:600; font-size:12px; color:var(--muted); user-select:none; }
+  .settings { margin-top:9px; display:flex; flex-direction:column; gap:7px; }
+  label { display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer; }
+  .log-box { flex:1; min-height:0; background:var(--card); border:1px solid var(--border); border-radius:10px; display:flex; flex-direction:column; overflow:hidden; }
+  .log-head { padding:7px 10px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:600; }
+  .log-head button { padding:3px 8px; font-size:11px; }
+  .logs { flex:1; overflow-y:auto; padding:8px 10px; font-family:Consolas,monospace; font-size:11.5px; display:flex; flex-direction:column; gap:5px; }
+  .log-item { display:flex; gap:6px; line-height:1.35; word-break:break-all; }
+  .ts { color:var(--muted); flex-shrink:0; }
+  .lv-ok { color:var(--ok); } .lv-error { color:var(--err); } .lv-info { color:var(--run); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="row">
+      <span class="title">GNFLHS Bridge v4.6</span>
+      <span id="execPill" class="pill">● 대기</span>
+    </div>
+    <div class="row">
+      <span id="bridgeStatus" class="sub">브릿지 확인 중...</span>
+      <div style="display:flex;align-items:center;gap:5px;">
+        <span id="bridgeDot" class="pill">확인중</span>
+        <button id="btnHeal" class="mini" title="브릿지 장애 자동 진단·복구 및 포트 충돌 회피 재시작">🩺 복구</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row"><span class="sub">전송 대상 AI 탭</span><button id="btnRefreshAi" class="mini">↻</button></div>
+    <select id="targetAi"></select>
+    <div class="grid2">
+      <button id="btnCaptureTab">🌐 현재 탭 캡처</button>
+      <button id="btnCaptureScreen" class="primary">🖥 전체화면 캡처</button>
+    </div>
+    <div class="grid2">
+      <select id="monitorSel"><option value="1">모니터 1 (주)</option><option value="0">전체 모니터</option></select>
+      <button id="btnOverlay">📌 항상위 캡처버튼</button>
+    </div>
+    <div class="grid2">
+      <button id="btnForceExec" title="마지막 AI 응답의 JSON 명령을 자동 보정하여 즉시 실행">▶ 마지막 JSON 실행</button>
+      <button id="btnResendResult" title="전송 실패한 마지막 실행 결과를 CDP 자가복구로 재전송">📤 결과 재전송</button>
+    </div>
+  </div>
+
+  <details id="settingsBox">
+    <summary>⚙ 설정 (자동관리 / 매뉴얼)</summary>
+    <div class="settings">
+      <label><input type="checkbox" id="chkAutoManage" checked> 브릿지 자동실행 및 장애 자가복구 (Doctor)</label>
+      <label><input type="checkbox" id="chkEnabled" checked> AI 명령 자동 실행</label>
+      <label><input type="checkbox" id="chkAnti" checked> 헛소리 감지 자동 교정</label>
+      <div class="grid2">
+        <button id="btnManual">📘 매뉴얼 전송</button>
+        <button id="btnSwap">워커 무중단 교체</button>
+      </div>
+    </div>
+  </details>
+
+  <div class="log-box">
+    <div class="log-head"><span>실시간 실행 로그</span><button id="btnClear">지우기</button></div>
+    <div id="logs" class="logs"></div>
+  </div>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

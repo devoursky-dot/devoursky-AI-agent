@@ -278,7 +278,10 @@ function appendActivityLine(entry) {
     }
   }
 }
+let isPollingBridgeActivity = false;
 async function pollBridgeActivity() {
+  if (isPollingBridgeActivity) return;
+  isPollingBridgeActivity = true;
   try {
     const res = await sendRuntimeAsync({ type: 'GET_ACTIVITY_LOG', since: lastActivitySeq });
     if (res?.ok && Array.isArray(res.items) && res.items.length) {
@@ -287,7 +290,9 @@ async function pollBridgeActivity() {
     if (typeof res?.seq === 'number' && res.seq > lastActivitySeq) {
       lastActivitySeq = res.seq;
     }
-  } catch {}
+  } catch {} finally {
+    isPollingBridgeActivity = false;
+  }
 }
 setInterval(pollBridgeActivity, 2000);
 void pollBridgeActivity();

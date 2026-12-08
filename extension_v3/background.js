@@ -774,9 +774,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     (async () => {
       const token = await getBridgeToken();
       if (!token) return { ok: false, items: [] };
-      const res = await fetch(`${LOCAL_BRIDGE_URL}/activity-log?since=${Number(msg.since || 0)}`, {
-        headers: { 'X-Bridge-Token': token }
-      });
+      const ac = new AbortController();
+      const t = setTimeout(() => ac.abort(), 4000);
+      let res;
+      try {
+        res = await fetch(`${LOCAL_BRIDGE_URL}/activity-log?since=${Number(msg.since || 0)}`, {
+          headers: { 'X-Bridge-Token': token },
+          signal: ac.signal
+        });
+      } finally {
+        clearTimeout(t);
+      }
       return await res.json();
     })().then(sendResponse).catch(() => sendResponse({ ok: false, items: [] }));
     return true;
