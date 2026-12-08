@@ -1,0 +1,12 @@
+{
+  "service": "gnflhs-bridge-v4",
+  "version": "4.6.3",
+  "supervisorVersion": "4.5.0",
+  "host": "127.0.0.1",
+  "port": 18974,
+  "pid": 35836,
+  "slot": "blue",
+  "workerPort": 9852,
+  "workerPid": 35284,
+  "updatedAt": 1796684818.0916104
+}

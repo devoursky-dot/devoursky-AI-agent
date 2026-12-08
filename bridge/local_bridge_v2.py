@@ -1,4 +1,4 @@
-import os
+﻿import os
 import secrets
 import shutil
 import re
@@ -34,7 +34,7 @@ from school_ai_link import MAX_FILE, PREFIX as SCHOOL_AI_PREFIX, SchoolAiLink
 SCHOOL_AI = SchoolAiLink()
 
 import env_config
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 HOST = env_config.HOST
 PORT = env_config.BRIDGE_PORT
 from auth_store import load_or_create_token
@@ -239,22 +239,44 @@ def run_ps_encoded(command: str, cwd: Path, timeout: int = 120) -> dict:
         + command
     )
     encoded = base64.b64encode(wrapped.encode("utf-16le")).decode("ascii")
-    proc = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=min(max(int(timeout), 1), 300),
-        cwd=str(cwd),
-        creationflags=0x08000000 if os.name == 'nt' else 0
-    )
-    return {
-        "ok": proc.returncode == 0,
-        "exitCode": proc.returncode,
-        "stdout": proc.stdout[-15000:],
-        "stderr": proc.stderr[-15000:]
-    }
+    eff_timeout = min(max(int(timeout), 1), 300)
+    label = " ".join(str(command).strip().split())[:60]
+    stop_hb = threading.Event()
+    started_at = time.monotonic()
+
+    def _heartbeat():
+        while not stop_hb.wait(10.0):
+            elapsed = int(time.monotonic() - started_at)
+            log_activity("PowerShell", f"실행 중 ({elapsed}s 경과): {label}", "running")
+
+    hb_thread = threading.Thread(target=_heartbeat, name="ps-heartbeat", daemon=True)
+    hb_thread.start()
+    try:
+        proc = subprocess.Popen(
+            ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            cwd=str(cwd),
+            creationflags=0x08000000 if os.name == 'nt' else 0
+        )
+        try:
+            out, err = proc.communicate(timeout=eff_timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out, err = proc.communicate()
+            raise
+        return {
+            "ok": proc.returncode == 0,
+            "exitCode": proc.returncode,
+            "stdout": (out or "")[-15000:],
+            "stderr": (err or "")[-15000:]
+        }
+    finally:
+        stop_hb.set()
+        hb_thread.join(timeout=0.5)
 
 
 def run_aider_safe(payload: dict) -> dict:
@@ -577,13 +599,27 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 respond(200, res)
 
             elif action == "save_chat_batch":
-                res = memory_engine.save_chat_batch(
-                    session_id=payload.get("sessionId", "default"),
-                    turns=payload.get("turns", []),
-                    source_pc=payload.get("sourcePc", "UnknownPC"),
-                    title=payload.get("title", ""),
-                    force=bool(payload.get("force", False))
-                )
+                _sid = payload.get("sessionId", "default")
+                _tcount = len(payload.get("turns", []) or [])
+                _stop_hb = threading.Event()
+                _t0 = time.monotonic()
+                def _hb_batch():
+                    while not _stop_hb.wait(10.0):
+                        _sec = int(time.monotonic() - _t0)
+                        log_activity("Memory", f"save_chat_batch 진행 중 ({_sec}s 경과, session={_sid}, turns={_tcount})", "running")
+                _th = threading.Thread(target=_hb_batch, name="batch-hb", daemon=True)
+                _th.start()
+                try:
+                    res = memory_engine.save_chat_batch(
+                        session_id=_sid,
+                        turns=payload.get("turns", []),
+                        source_pc=payload.get("sourcePc", "UnknownPC"),
+                        title=payload.get("title", ""),
+                        force=bool(payload.get("force", False))
+                    )
+                finally:
+                    _stop_hb.set()
+                    _th.join(timeout=0.5)
                 respond(200, res)
 
             elif action == "save_knowledge":
@@ -933,6 +969,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "totalMemories": stats.get("totalMemories", 0),
                     "configFile": str(_STORAGE_CFG_PATH)
                 })
+
+            elif action == "cdp_targets":
+                import urllib.request as _ur
+                port = int(payload.get("port", 9222))
+                with _ur.urlopen(f"http://127.0.0.1:{port}/json", timeout=3) as resp:
+                    targets = json.loads(resp.read().decode("utf-8", errors="replace"))
+                respond(200, {"ok": True, "port": port, "targets": targets})
 
             else:
                 respond(400, {"ok": False, "error": f"Unsupported action: {action}"})

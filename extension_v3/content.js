@@ -341,6 +341,123 @@
       simulateClick(el, point);
       return { ok: true, clicked: getElementLabel(el) || el.tagName, matchedBy };
     }
+    if (act === 'dblclick') {
+      const { el, matchedBy, point } = resolveTargetElement(step);
+      if (!el) return { ok: false, error: `더블클릭 대상을 찾지 못했습니다 (selector=${step.selector || ''})` };
+      simulateClick(el, point);
+      el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window, clientX: point?.x || 0, clientY: point?.y || 0 }));
+      return { ok: true, dblclicked: getElementLabel(el) || el.tagName, matchedBy };
+    }
+    if (act === 'hover') {
+      const { el, matchedBy, point } = resolveTargetElement(step);
+      if (!el) return { ok: false, error: `호버 대상을 찾지 못했습니다 (selector=${step.selector || ''})` };
+      const r = el.getBoundingClientRect();
+      const cx = point?.x ?? (r.left + r.width / 2);
+      const cy = point?.y ?? (r.top + r.height / 2);
+      ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'mousemove'].forEach(t => {
+        el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy }));
+      });
+      return { ok: true, hovered: getElementLabel(el) || el.tagName, matchedBy };
+    }
+    if (act === 'mouse_drag') {
+      const { el } = step.selector || step.text || typeof step.ai_id === 'number' ? resolveTargetElement(step) : { el: null };
+      const r = el ? el.getBoundingClientRect() : { left: Number(step.fromX || 0), top: Number(step.fromY || 0), width: 0, height: 0 };
+      const sx = Number(step.fromX ?? (r.left + r.width / 2));
+      const sy = Number(step.fromY ?? (r.top + r.height / 2));
+      const ex = Number(step.toX ?? (sx + Number(step.dx || 0)));
+      const ey = Number(step.toY ?? (sy + Number(step.dy || 0)));
+      const targetEl = el || document.elementFromPoint(sx, sy) || document.body;
+      targetEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: sx, clientY: sy, button: 0 }));
+      targetEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: sx, clientY: sy, button: 0 }));
+      const steps = Math.max(2, Math.min(20, Number(step.steps || 6)));
+      for (let k = 1; k <= steps; k++) {
+        const mx = sx + ((ex - sx) * k) / steps;
+        const my = sy + ((ey - sy) * k) / steps;
+        document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, clientX: mx, clientY: my, button: 0 }));
+        document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: mx, clientY: my, button: 0 }));
+      }
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, clientX: ex, clientY: ey, button: 0 }));
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: ex, clientY: ey, button: 0 }));
+      return { ok: true, from: { x: Math.round(sx), y: Math.round(sy) }, to: { x: Math.round(ex), y: Math.round(ey) } };
+    }
+    if (act === 'key_press' || act === 'keyboard') {
+      if (step.selector) {
+        const { el } = resolveTargetElement(step);
+        if (el) el.focus();
+      }
+      const target = document.activeElement || document.body;
+      if (typeof step.insertText === 'string' && step.insertText.length) {
+        document.execCommand('insertText', false, step.insertText);
+        return { ok: true, inserted: step.insertText.length, target: target.tagName };
+      }
+      const key = String(step.key || 'Enter');
+      const code = String(step.code || (key.length === 1 ? `Key${key.toUpperCase()}` : key));
+      const keyCodeMap = { Enter: 13, Backspace: 8, Delete: 46, Escape: 27, Tab: 9, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, ' ': 32 };
+      const keyCode = Number(step.keyCode || keyCodeMap[key] || key.charCodeAt(0) || 0);
+      const opts = { key, code, keyCode, which: keyCode, ctrlKey: Boolean(step.ctrlKey), shiftKey: Boolean(step.shiftKey), altKey: Boolean(step.altKey), metaKey: Boolean(step.metaKey), bubbles: true, cancelable: true };
+      const downOk = target.dispatchEvent(new KeyboardEvent('keydown', opts));
+      if (downOk && !opts.ctrlKey && !opts.metaKey && !opts.altKey) {
+        if (key === 'Backspace') document.execCommand('delete');
+        else if (key === 'Delete') document.execCommand('forwardDelete');
+        else if (key === 'Enter' && target.isContentEditable) document.execCommand('insertParagraph');
+      }
+      target.dispatchEvent(new KeyboardEvent('keyup', opts));
+      return { ok: true, key, defaultPrevented: !downOk, target: target.tagName };
+    }
+    if (act === 'wait_for_selector') {
+      const sel = String(step.selector || '').trim();
+      if (!sel) return { ok: false, error: 'selector가 필요합니다.' };
+      const desired = step.state || 'visible';
+      const timeout = Math.min(Math.max(Number(step.timeout) || 8000, 200), 30000);
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        const el = document.querySelector(sel);
+        const vis = Boolean(el && isVisible(el));
+        if (desired === 'attached' && el) return { ok: true, state: 'attached', selector: sel };
+        if (desired === 'visible' && vis) return { ok: true, state: 'visible', selector: sel };
+        if (desired === 'hidden' && !vis) return { ok: true, state: 'hidden', selector: sel };
+        await new Promise(r => setTimeout(r, 120));
+      }
+      return { ok: false, error: `wait_for_selector 시간 초과 (${sel}, state=${desired})` };
+    }
+    if (act === 'get_dom' || act === 'inspect_dom') {
+      const el = step.selector ? document.querySelector(step.selector) : document.body;
+      if (!el) return { ok: false, error: `DOM 요소를 찾지 못했습니다: ${step.selector}` };
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return {
+        ok: true,
+        tag: el.tagName,
+        id: el.id || null,
+        className: typeof el.className === 'string' ? el.className : '',
+        rect: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+        computedStyle: { display: cs.display, position: cs.position, marginTop: cs.marginTop, padding: cs.padding, height: cs.height, minHeight: cs.minHeight },
+        childCount: el.children.length,
+        children: Array.from(el.children).slice(0, 40).map((c, idx) => ({
+          index: idx, tag: c.tagName, id: c.id || null,
+          className: typeof c.className === 'string' ? c.className : '',
+          rect: { x: Math.round(c.getBoundingClientRect().left), y: Math.round(c.getBoundingClientRect().top), width: Math.round(c.getBoundingClientRect().width), height: Math.round(c.getBoundingClientRect().height) },
+          text: (c.innerText || '').trim().slice(0, 80)
+        })),
+        innerText: (el.innerText || '').slice(0, Number(step.maxText || 2000)),
+        outerHTML: el.outerHTML.slice(0, Number(step.maxHtml || 4000))
+      };
+    }
+    if (act === 'page_metrics') {
+      return {
+        ok: true,
+        url: location.href,
+        title: document.title,
+        scrollX: Math.round(window.scrollX),
+        scrollY: Math.round(window.scrollY),
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        scrollWidth: document.documentElement.scrollWidth,
+        scrollHeight: document.documentElement.scrollHeight,
+        activeTag: document.activeElement?.tagName || null,
+        activeId: document.activeElement?.id || null
+      };
+    }
     if (act === 'input') {
       const { el, matchedBy } = resolveTargetElement(step);
       if (!el) return { ok: false, error: `입력 대상을 찾지 못했습니다 (selector=${step.selector || ''})` };
@@ -471,34 +588,79 @@
     return Array.from(document.querySelectorAll('[contenteditable="true"], textarea')).find(isVisible) || null;
   }
 
+  function isBlockedPopupOrMenuButton(btn) {
+    if (!btn) return true;
+    const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
+    const txt = (btn.innerText || btn.textContent || '').trim().toLowerCase();
+    const combined = `${aria} ${txt}`;
+    if (['stop', '중지', 'voice', '음성', 'share', '공유', 'export', '내보내기', 'docs', 'gmail', 'attach', '첨부'].some(k => combined.includes(k))) {
+      return true;
+    }
+    if (btn.closest('[role="menu"], [role="dialog"]:not([data-testid*="composer"]), .cdk-overlay-pane')) {
+      return true;
+    }
+    return false;
+  }
+
+  function dismissObstructingPopups() {
+    document.querySelectorAll('.cdk-overlay-backdrop, [data-backdrop], .modal-backdrop').forEach(bd => {
+      if (bd && bd.offsetParent !== null) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+      }
+    });
+  }
+
   function findAiSendButton(composerEl = null) {
+    dismissObstructingPopups();
     const provider = getAiProvider();
-    const candidates = ['button[data-testid="send-button"]', 'button[aria-label*="Send Message"]', 'button[aria-label*="보내기"]', 'button[aria-label*="전송"]', 'button[aria-label*="Send"]', 'button.send-button'];
+    const isSidebarOrNav = (btn) => {
+      const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
+      const title = (btn.getAttribute('title') || '').toLowerCase();
+      const testid = (btn.getAttribute('data-testid') || '').toLowerCase();
+      const cls = (typeof btn.className === 'string' ? btn.className : '').toLowerCase();
+      const info = `${aria} ${title} ${testid} ${cls}`;
+      if (['sidebar', 'drawer', 'navigation', 'nav', 'menu', 'toggle', '사이드바', '메뉴', '목록', '열기', '닫기'].some(k => info.includes(k))) return true;
+      if (btn.closest('nav, aside, [role="navigation"]')) return true;
+      return false;
+    };
+    const candidates = [
+      'button[data-testid="send-button"]',
+      'button[aria-label*="Send Message"]',
+      'button[aria-label*="보내기"]',
+      'button[aria-label*="전송"]',
+      'button[aria-label*="Send"]',
+      'button.send-button'
+    ];
     for (const sel of candidates) {
       const btn = document.querySelector(sel);
-      if (btn && isVisible(btn) && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') return btn;
+      if (btn && isVisible(btn) && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true' && !isBlockedPopupOrMenuButton(btn) && !isSidebarOrNav(btn)) return btn;
     }
-    const form = composerEl?.closest('form');
-    if (form) {
-      const submitBtn = Array.from(form.querySelectorAll('button')).find(btn => {
-        if (!isVisible(btn) || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return false;
+    const containers = [
+      composerEl?.closest('form'),
+      composerEl?.closest('[class*="composer"], [class*="input"], [data-testid*="composer"]'),
+      composerEl?.parentElement?.parentElement?.parentElement
+    ].filter(Boolean);
+    for (const root of containers) {
+      const matched = Array.from(root.querySelectorAll('button')).find(btn => {
+        if (!isVisible(btn) || btn.disabled || btn.getAttribute('aria-disabled') === 'true' || isBlockedPopupOrMenuButton(btn) || isSidebarOrNav(btn)) return false;
         const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
-        if (aria.includes('stop') || aria.includes('중지') || aria.includes('voice') || aria.includes('음성')) return false;
-        return btn.type === 'submit';
+        const title = (btn.getAttribute('title') || '').toLowerCase();
+        const testid = (btn.getAttribute('data-testid') || '').toLowerCase();
+        if (['stop', '중지', 'voice', '음성', 'share', '공유', 'export', '내보내기'].some(k => `${aria} ${title} ${testid}`.includes(k))) return false;
+        if (btn.type === 'submit' || testid.includes('send') || aria.includes('send') || aria.includes('보내기') || aria.includes('전송') || title.includes('보내기') || title.includes('전송')) return true;
+        return false;
       });
-      if (submitBtn) return submitBtn;
+      if (matched) return matched;
     }
     if (provider === 'claude') {
-      const match = Array.from(document.querySelectorAll('button')).filter(b => isVisible(b) && !b.disabled).find(b => {
+      const match = Array.from(document.querySelectorAll('button')).filter(b => isVisible(b) && !b.disabled && !isBlockedPopupOrMenuButton(b) && !isSidebarOrNav(b)).find(b => {
         const lbl = (b.getAttribute('aria-label') || '').toLowerCase();
-        return lbl.includes('send') || lbl.includes('보내기');
+        return lbl.includes('send') || lbl.includes('보내기') || lbl.includes('전송');
       });
       if (match) return match;
     }
     return null;
-  }
-
-  function isAiStreaming() {
+  }  function isAiStreaming() {
     const stopBtn = document.querySelector('button[aria-label*="중지"], button[aria-label*="Stop"], button[data-testid="stop-button"]');
     return Boolean(stopBtn && isVisible(stopBtn));
   }
@@ -615,14 +777,27 @@
     const result = { ok: true, provider: getAiProvider() || 'unknown', injectedLength: payloadText.length };
     if (!autoSubmit) return { ...result, autoSubmitted: false, submitted: false };
 
-    for (let attempt = 0; attempt < 10; attempt++) {
+    for (let attempt = 0; attempt < 15; attempt++) {
       await new Promise(resolve => setTimeout(resolve, 150));
       const sendBtn = findAiSendButton(composer);
       if (sendBtn && !isDisabled(sendBtn)) {
         simulateClick(sendBtn);
-        return { ...result, autoSubmitted: true, submitted: true };
+        await new Promise(resolve => setTimeout(resolve, 200));
+        if (isAiStreaming() || !findAiSendButton(composer)) {
+          return { ...result, autoSubmitted: true, submitted: true };
+        }
       }
     }
+    try {
+      composer.focus();
+      for (const evType of ['keydown', 'keypress', 'keyup']) {
+        composer.dispatchEvent(new KeyboardEvent(evType, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
+      if (isAiStreaming() || !findAiSendButton(composer)) {
+        return { ...result, autoSubmitted: true, submitted: true, via: 'enter-fallback' };
+      }
+    } catch (_) {}
     return { ...result, ok: false, autoSubmitted: false, submitted: false,
       error: '입력란에 텍스트를 넣었지만 활성화된 전송 버튼을 찾지 못했습니다.' };
   }
@@ -892,8 +1067,18 @@
         startAiAutoWatcher(true);
       }
     });
-    memorySyncTimer = setInterval(() => { syncAiChatsToVault(false).catch(() => {}); }, 8000);
-    setTimeout(() => { maybeAutoRemindNewChat().catch(() => {}); }, 1800);
-    setInterval(() => { maybeAutoRemindNewChat().catch(() => {}); }, 3500);
+    if (isAiChatPage()) {
+      memorySyncTimer = setInterval(() => {
+        if (!isContextValid()) { cleanupInvalidContext(); return; }
+        syncAiChatsToVault(false).catch(() => {});
+      }, 8000);
+      setTimeout(() => {
+        if (isContextValid()) maybeAutoRemindNewChat().catch(() => {});
+      }, 1800);
+      window.__gnflRemindTimer = setInterval(() => {
+        if (!isContextValid()) { clearInterval(window.__gnflRemindTimer); cleanupInvalidContext(); return; }
+        maybeAutoRemindNewChat().catch(() => {});
+      }, 3500);
+    }
   }
 })();

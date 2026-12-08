@@ -1,0 +1,190 @@
+const $ = (id) => document.getElementById(id);
+let monitorsLoaded = false;
+
+function renderExecState(st) {
+  const el = $("execPill");
+  if (!st) { el.className = "pill"; el.textContent = "● 대기"; el.title = ""; return; }
+  if (st.status === "running") { el.className = "pill run"; el.textContent = `⟳ ${st.label || "실행중"}`; el.title = ""; }
+  else if (st.status === "error") { el.className = "pill err"; el.textContent = `✕ ${st.label || "오류"}`; el.title = st.lastError || ""; }
+  else if (st.status === "done") { el.className = "pill ok"; el.textContent = `✓ ${st.label || "완료"}`; el.title = ""; }
+  else { el.className = "pill"; el.textContent = "● 대기"; el.title = ""; }
+}
+
+function renderLogs(logs = []) {
+  const box = $("logs");
+  box.innerHTML = "";
+  for (const item of logs) {
+    const div = document.createElement("div");
+    div.className = "log-item";
+    const icon = item.level === "ok" ? "✓" : item.level === "error" ? "✕" : "▶";
+    div.innerHTML = `<span class="ts">[${item.ts}]</span><span class="lv-${item.level}">${icon}</span><span></span>`;
+    div.lastChild.textContent = item.msg;
+    box.appendChild(div);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+async function loadAiTabs() {
+  const res = await chrome.runtime.sendMessage({ type: "V4_LIST_AI_TABS" }).catch(() => null);
+  const { v4TargetAiTabId } = await chrome.storage.local.get("v4TargetAiTabId");
+  const sel = $("targetAi");
+  sel.innerHTML = "";
+  const tabs = res?.tabs || [];
+  if (!tabs.length) {
+    sel.innerHTML = '<option value="">열린 AI 탭 없음</option>';
+    return;
+  }
+  let matched = false;
+  for (const t of tabs) {
+    const opt = document.createElement("option");
+    opt.value = String(t.id);
+    opt.textContent = `[${t.provider}] ${t.title}`;
+    if (Number(v4TargetAiTabId) === t.id) {
+      opt.selected = true;
+      matched = true;
+    }
+    sel.appendChild(opt);
+  }
+  if (!matched) {
+    const activeTab = tabs.find(t => t.active) || tabs[0];
+    sel.value = String(activeTab.id);
+    chrome.storage.local.set({ v4TargetAiTabId: activeTab.id });
+  }
+}
+
+async function loadMonitors() {
+  const res = await chrome.runtime.sendMessage({ type: "V4_LIST_MONITORS" }).catch(() => null);
+  if (!res?.ok || !res.monitors?.length) return false;
+  const sel = $("monitorSel");
+  const prev = sel.value;
+  sel.innerHTML = "";
+  for (const m of res.monitors) {
+    const opt = document.createElement("option");
+    opt.value = String(m.index);
+    opt.textContent = m.label;
+    if (String(m.index) === prev || (!prev && m.index === 1)) opt.selected = true;
+    sel.appendChild(opt);
+  }
+  monitorsLoaded = true;
+  return true;
+}
+
+async function checkBridge() {
+  const st = await chrome.runtime.sendMessage({ type: "V4_STATUS" }).catch(() => null);
+  if (st?.ok) {
+    $("bridgeDot").className = "pill ok";
+    $("bridgeDot").textContent = "● 생존";
+    const supPort = st.supervisorPort || st.port || 18974;
+    $("bridgeStatus").textContent = `v${st.version} | :${supPort} (${st.slot})`;
+    if (!monitorsLoaded) loadMonitors();
+  } else {
+    monitorsLoaded = false;
+    $("bridgeDot").className = "pill err";
+    $("bridgeDot").textContent = "✕ 끊김";
+    $("bridgeStatus").textContent = st?.error || "브릿지 응답 없음 (자동복구 대기)";
+  }
+}
+
+async function withBusyButton(btn, fn) {
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  try {
+    return await fn();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderPendingBadge(pending) {
+  const btn = $("btnResendResult");
+  if (!btn) return;
+  if (pending?.text) {
+    btn.style.borderColor = "var(--warn)";
+    btn.style.color = "var(--warn)";
+    btn.textContent = "📤 미전송 결과 재전송";
+  } else {
+    btn.style.borderColor = "";
+    btn.style.color = "";
+    btn.textContent = "📤 결과 재전송";
+  }
+}
+
+chrome.storage.local.get(["v4AutoManage", "v4Enabled", "v4AntiHallucination", "v4ExecState", "v4Logs", "v4PendingResult"], (r) => {
+  $("chkAutoManage").checked = r.v4AutoManage !== false;
+  if (typeof r.v4Enabled === "boolean") $("chkEnabled").checked = r.v4Enabled;
+  if (typeof r.v4AntiHallucination === "boolean") $("chkAnti").checked = r.v4AntiHallucination;
+  renderExecState(r.v4ExecState);
+  renderLogs(r.v4Logs || []);
+  renderPendingBadge(r.v4PendingResult);
+});
+
+chrome.storage.onChanged.addListener((ch) => {
+  if (ch.v4ExecState) renderExecState(ch.v4ExecState.newValue);
+  if (ch.v4Logs) renderLogs(ch.v4Logs.newValue || []);
+  if (ch.v4PendingResult) renderPendingBadge(ch.v4PendingResult.newValue);
+});
+
+chrome.tabs?.onRemoved?.addListener(() => loadAiTabs());
+chrome.tabs?.onUpdated?.addListener((_id, info) => {
+  if (info.status === "complete" || info.title) loadAiTabs();
+});
+
+async function sendBg(msg) {
+  try {
+    const res = await chrome.runtime.sendMessage(msg);
+    if (res === undefined || res === null) {
+      return { ok: false, error: "서비스워커 응답이 비어 있습니다." };
+    }
+    return res;
+  } catch (e) {
+    const err = e?.message || String(e);
+    renderExecState({ status: "error", label: "통신오류", lastError: err });
+    return { ok: false, error: err };
+  }
+}
+
+$("targetAi").onchange = (e) => {
+  const id = Number(e.target.value);
+  if (id) chrome.storage.local.set({ v4TargetAiTabId: id });
+};
+$("btnRefreshAi").onclick = loadAiTabs;
+$("chkAutoManage").onchange = (e) => chrome.storage.local.set({ v4AutoManage: e.target.checked });
+$("chkEnabled").onchange = (e) => chrome.storage.local.set({ v4Enabled: e.target.checked });
+$("chkAnti").onchange = (e) => chrome.storage.local.set({ v4AntiHallucination: e.target.checked });
+$("btnHeal").onclick = () => withBusyButton($("btnHeal"), async () => {
+  await sendBg({ type: "V4_HEAL_BRIDGE" });
+  monitorsLoaded = false;
+  await checkBridge();
+  await loadMonitors();
+});
+$("btnSwap").onclick = () => withBusyButton($("btnSwap"), async () => {
+  await sendBg({ type: "V4_HOT_SWAP" });
+  await checkBridge();
+});
+$("btnManual").onclick = () => withBusyButton($("btnManual"), async () => {
+  const tid = Number($("targetAi").value) || null;
+  await sendBg({ type: "V4_SEND_MANUAL", tabId: tid });
+});
+$("btnCaptureTab").onclick = () => withBusyButton($("btnCaptureTab"), async () => {
+  await sendBg({ type: "V4_CAPTURE_TO_AI" });
+});
+$("btnCaptureScreen").onclick = () => withBusyButton($("btnCaptureScreen"), async () => {
+  await sendBg({ type: "V4_CAPTURE_SCREEN", monitor: Number($("monitorSel").value) });
+});
+$("btnOverlay").onclick = () => withBusyButton($("btnOverlay"), async () => {
+  await sendBg({ type: "V4_LAUNCH_OVERLAY" });
+});
+$("btnForceExec").onclick = () => withBusyButton($("btnForceExec"), async () => {
+  const tid = Number($("targetAi").value) || null;
+  await sendBg({ type: "V4_FORCE_SCAN_EXEC", tabId: tid });
+});
+$("btnResendResult").onclick = () => withBusyButton($("btnResendResult"), async () => {
+  const tid = Number($("targetAi").value) || null;
+  await sendBg({ type: "V4_RESEND_LAST_RESULT", tabId: tid });
+});
+$("btnClear").onclick = () => sendBg({ type: "V4_CLEAR_LOGS" });
+
+checkBridge();
+loadAiTabs();
+loadMonitors();
+setInterval(checkBridge, 4000);

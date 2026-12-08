@@ -94,10 +94,6 @@ def reply(message):
     sys.stdout.buffer.flush()
 
 def run():
-    allowed = json.loads(HOST_MANIFEST.read_text(encoding="ascii"))["allowed_origins"]
-    origin = sys.argv[1].rstrip("/") + "/" if len(sys.argv) == 2 else ""
-    if origin not in allowed:
-        return
     header = sys.stdin.buffer.read(4)
     if len(header) != 4:
         return
