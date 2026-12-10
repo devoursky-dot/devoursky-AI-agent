@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GNFLHS Web-AI Bridge v4.6 (Full Self-Healing)",
-  "version": "4.6.4",
+  "version": "4.6.5",
   "description": "확장프로그램 자동 실행/자가복구 Doctor + 무중단 동적 포트 브릿지(18974~18999) + 전체화면 캡처 + CDP 제어",
   "permissions": ["storage", "tabs", "activeTab", "scripting", "debugger", "sidePanel", "alarms", "nativeMessaging"],
   "host_permissions": [

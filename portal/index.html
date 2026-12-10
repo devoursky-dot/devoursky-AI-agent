@@ -178,7 +178,7 @@
       <div class="toolbar">
         <span id="manualMeta" class="item-meta" style="flex:1;"></span>
         <a class="btn" href="https://github.com/devoursky-dot/devoursky-AI-agent/blob/main/docs/GNFLHS_LOCAL_AI_GUIDE_V3.1.0.md" target="_blank" rel="noopener noreferrer" data-tip="3B·7B 로컬 AI 모델 활용 및 토큰 절약 방법">로컬 AI 사용법</a>
-        <button id="btnCopyManual" class="btn icon" type="button" data-tip="시스템 매뉴얼 전체 복사">
+        <button id="btnDownloadManual" class="btn icon" type="button" data-tip="최신 매뉴얼(AGENT_MANUAL.md) 다운로드"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button><button id="btnCopyManual" class="btn icon" type="button" data-tip="시스템 매뉴얼 전체 복사">
           <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         </button>
         <button id="btnRefreshManual" class="btn icon" type="button" data-tip="최신 매뉴얼 새로고침">
@@ -188,7 +188,7 @@
       <div id="manualBox" class="manual-box"></div>
     </section>
 
-    <section id="panel-releases" style="display:none;">
+    <section id="panel-releases" style="display:none;"><div class="item" style="margin-bottom:12px;border-color:#1e3a5f;background:linear-gradient(135deg,#0f172a,#111827);"><div class="item-head"><div><div class="item-title" style="color:#38bdf8;">원클릭 자동 설치 및 최신 배포 패키지</div><div class="item-meta" style="margin-top:4px;">배치파일(.bat)을 더블클릭하면 최신 릴리스 ZIP을 자동 다운로드하여 C:\AI-agent에 설치하고 브릿지 v4를 등록합니다.</div></div><div class="row"><a id="btnQuickZip" class="btn" href="https://github.com/devoursky-dot/devoursky-AI-agent/releases/latest" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>최신 ZIP 다운로드</a><button id="btnQuickBat" class="btn primary" type="button"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>자동 설치 .bat 다운로드</button></div></div></div>
       <div id="releaseList" class="list"></div>
     </section>
   </div>
@@ -288,7 +288,19 @@
           getDoc(doc(db, "manuals", "global_summary")),
           getDocs(collection(db, "summary_topics"))
         ]);
-        if (mSnap.exists()) {
+        let loadedGhManual = false;
+        try {
+          const ghRes = await fetch(`https://raw.githubusercontent.com/${REPO}/main/AGENT_MANUAL.md?t=${Date.now()}`);
+          if (ghRes.ok) {
+            const ghMd = await ghRes.text();
+            if (ghMd && ghMd.trim()) {
+              manualBox.textContent = ghMd;
+              manualMeta.textContent = "출처: GitHub main (AGENT_MANUAL.md)";
+              loadedGhManual = true;
+            }
+          }
+        } catch {}
+        if (!loadedGhManual && mSnap.exists()) {
           const md = mSnap.data();
           manualBox.textContent = md.content || "";
           manualMeta.textContent = md.updated_at ? `업데이트: ${md.updated_at}` : "";
@@ -461,7 +473,11 @@
       setTimeout(() => { b.style.color = ''; b.setAttribute('data-tip', '자동 설치 배치파일(.bat) 다운로드 (더블클릭 실행)'); }, 2500);
     });
 
-    if (sessionStorage.getItem("devoursky_admin_ok") === ADMIN_HASH) unlockPortal();
+    const btnDownloadManual = document.getElementById("btnDownloadManual");
+if (btnDownloadManual) { btnDownloadManual.addEventListener("click", () => { const blob = new Blob([manualBox.textContent || ""], { type: "text/markdown;charset=utf-8" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "AGENT_MANUAL.md"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }); }
+const btnQuickBat = document.getElementById("btnQuickBat");
+if (btnQuickBat) { btnQuickBat.addEventListener("click", () => document.getElementById("btnCopyPs")?.click()); }
+if (sessionStorage.getItem("devoursky_admin_ok") === ADMIN_HASH) unlockPortal();
 
     authForm.addEventListener("submit", async (e) => {
       e.preventDefault(); authErr.textContent = "";

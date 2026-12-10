@@ -104,7 +104,7 @@ Write-Host ('2) Chrome 주소창에 chrome://extensions 입력 -> 개발자 모�
 
 $v4Start = Join-Path $Root 'v4\start_v4.ps1'
 if (Test-Path $v4Start) {
-    Write-Host '[실행] Bridge v4.6.4 백그라운드 서비스 및 Native Host 등록 중...' -ForegroundColor Cyan
+    Write-Host '[실행] Bridge v4.6.5 백그라운드 서비스 및 Native Host 등록 중...' -ForegroundColor Cyan
     & $v4Start
     Write-Host ('[안내] Chrome 주소창에 chrome://extensions 입력 -> 개발자 모드 ON -> 압축해제된 확장 프로그램 로드 -> ' + (Join-Path $Root 'v4\extension_v4') + ' 선택') -ForegroundColor Green
 }

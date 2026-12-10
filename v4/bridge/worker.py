@@ -1,7 +1,7 @@
-import base64, io, json, os, pathlib, subprocess, sys, threading, time, traceback
+import base64, io, json, os, pathlib, subprocess, sys, tempfile, threading, time, traceback, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "4.6.4"
+VERSION = "4.6.5"
 BASE_DIR = pathlib.Path(__file__).resolve().parent
 CAPTURE_LOCK = threading.Lock()
 PENDING_CAPTURE = None
@@ -154,6 +154,84 @@ def capture_screen(monitor_idx: int = 1, max_width: int = 0, quality: int = 85):
             "dataUrl": f"data:{mime};base64,{b64}",
         }
 
+
+def _pack_zip_to_data_url(paths, zip_name="archive.zip", max_bytes=12 * 1024 * 1024):
+    if isinstance(paths, (str, pathlib.Path)):
+        paths = [str(paths)]
+    if not isinstance(paths, list) or not paths:
+        return {"ok": False, "error": "paths must be a non-empty list or string"}
+    if not zip_name.lower().endswith(".zip"):
+        zip_name += ".zip"
+
+    exclude_dirs = {"__pycache__", ".git", "node_modules", "logs", "vault", "lkg"}
+    exclude_exts = {".pyc", ".tmp", ".log", ".sqlite-wal", ".sqlite-shm", ".pid"}
+
+    buf = io.BytesIO()
+    file_count = 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for raw in paths:
+            p = pathlib.Path(str(raw)).expanduser()
+            if not p.exists():
+                return {"ok": False, "error": f"Path not found: {p}"}
+            if p.is_file():
+                zf.write(p, arcname=p.name)
+                file_count += 1
+            elif p.is_dir():
+                base_name = p.name
+                for root, dirs, files in os.walk(p):
+                    dirs[:] = [d for d in dirs if d not in exclude_dirs]
+                    for fn in files:
+                        fp = pathlib.Path(root) / fn
+                        if fp.suffix.lower() in exclude_exts:
+                            continue
+                        rel = fp.relative_to(p)
+                        zf.write(fp, arcname=str(pathlib.Path(base_name) / rel))
+                        file_count += 1
+
+    zip_bytes = buf.getvalue()
+    if len(zip_bytes) > max_bytes:
+        return {"ok": False, "error": f"Zip size ({len(zip_bytes)} bytes) exceeds max_bytes ({max_bytes})"}
+
+    tmp_dir = pathlib.Path(tempfile.gettempdir()) / "ai_agent_zips"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    out_file = tmp_dir / f"{int(time.time() * 1000)}_{zip_name}"
+    out_file.write_bytes(zip_bytes)
+
+    b64 = base64.b64encode(zip_bytes).decode("ascii")
+    return {
+        "ok": True,
+        "fileName": zip_name,
+        "savedPath": str(out_file),
+        "fileCount": file_count,
+        "bytes": len(zip_bytes),
+        "mime": "application/zip",
+        "dataUrl": f"data:application/zip;base64,{b64}",
+    }
+
+def _apply_patch_file(path_str: str, patches: list):
+    p = pathlib.Path(path_str)
+    if not p.exists() or not p.is_file():
+        return {"ok": False, "error": f"File not found: {p}"}
+    text = p.read_text(encoding="utf-8")
+    applied = 0
+    for idx, item in enumerate(patches):
+        if not isinstance(item, dict):
+            return {"ok": False, "error": f"Patch #{idx+1} must be an object"}
+        old = str(item.get("old", ""))
+        new = str(item.get("new", ""))
+        count = int(item.get("count", 1))
+        if not old:
+            return {"ok": False, "error": f"Patch #{idx+1} missing 'old' text"}
+        if old not in text:
+            return {"ok": False, "error": f"Patch #{idx+1} target not found in {p.name}"}
+        if count <= 0:
+            text = text.replace(old, new)
+        else:
+            text = text.replace(old, new, count)
+        applied += 1
+    p.write_text(text, encoding="utf-8")
+    return {"ok": True, "path": str(p), "applied": applied, "bytes": p.stat().st_size}
+
 def execute_action(act: dict):
     global PENDING_CAPTURE
     if not isinstance(act, dict):
@@ -169,8 +247,26 @@ def execute_action(act: dict):
     if kind == "write_file":
         p = pathlib.Path(str(act.get("path", "")))
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(str(act.get("content", "")), encoding="utf-8")
-        return {"ok": True, "path": str(p), "bytes": p.stat().st_size}
+        content = str(act.get("content", ""))
+        if bool(act.get("append", False)) and p.exists():
+            with p.open("a", encoding="utf-8") as f:
+                f.write(content)
+        else:
+            p.write_text(content, encoding="utf-8")
+        return {"ok": True, "path": str(p), "bytes": p.stat().st_size, "appended": bool(act.get("append", False))}
+    if kind == "patch_file":
+        patches = act.get("patches")
+        if patches is None and "old" in act:
+            patches = [{"old": act.get("old", ""), "new": act.get("new", ""), "count": act.get("count", 1)}]
+        if not isinstance(patches, list) or not patches:
+            return {"ok": False, "error": "patch_file requires 'patches' list or 'old'/'new'"}
+        return _apply_patch_file(str(act.get("path", "")), patches)
+    if kind == "pack_zip":
+        return _pack_zip_to_data_url(
+            act.get("paths") or act.get("path"),
+            str(act.get("zipName") or act.get("fileName") or "archive.zip"),
+            int(act.get("maxBytes", 12 * 1024 * 1024)),
+        )
     if kind == "list_dir":
         p = pathlib.Path(str(act.get("path", ".")))
         if not p.exists() or not p.is_dir():

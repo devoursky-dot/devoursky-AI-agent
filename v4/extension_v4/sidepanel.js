@@ -1,4 +1,6 @@
 const $ = (id) => document.getElementById(id);
+const EXT_VERSION = chrome.runtime?.getManifest?.()?.version || "";
+if ($("bridgeTitle") && EXT_VERSION) $("bridgeTitle").textContent = `GNFLHS Bridge v${EXT_VERSION}`;
 let monitorsLoaded = false;
 
 let execTimer = null;
@@ -103,7 +105,7 @@ async function checkBridge() {
     $("bridgeDot").className = "pill ok";
     $("bridgeDot").textContent = "● 생존";
     const supPort = st.supervisorPort || st.port || 18974;
-    $("bridgeStatus").textContent = `v${st.version} | :${supPort} (${st.slot})`;
+    $("bridgeStatus").textContent = `v${st.version} | :${supPort} (${st.slot})`; if ($("bridgeTitle") && st.version) $("bridgeTitle").textContent = `GNFLHS Bridge v${st.version}`;
     if (!monitorsLoaded) loadMonitors();
   } else {
     monitorsLoaded = false;
@@ -202,9 +204,42 @@ $("btnCaptureScreen").onclick = () => withBusyButton($("btnCaptureScreen"), asyn
 $("btnOverlay").onclick = () => withBusyButton($("btnOverlay"), async () => {
   await sendBg({ type: "V4_LAUNCH_OVERLAY" });
 });
+function showRepeatConfirmBanner(summary, onConfirm) {
+  let overlay = document.getElementById('v4RepeatConfirmOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'v4RepeatConfirmOverlay';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.68);display:flex;align-items:center;justify-content:center;padding:16px;';
+    document.body.appendChild(overlay);
+  }
+  overlay.innerHTML = `
+    <div style="width:100%;max-width:340px;padding:16px;border-radius:12px;background:#1e1b18;border:2px solid #f59e0b;box-shadow:0 12px 32px rgba(0,0,0,0.7);color:#fef3c7;font-size:13px;line-height:1.5;">
+      <div style="font-size:15px;font-weight:800;color:#fbbf24;margin-bottom:6px;">⚠️ 이미 실행 완료된 JSON 명령입니다</div>
+      <div style="color:#fde68a;margin-bottom:14px;word-break:keep-all;">대상: <b>${summary || '마지막 JSON'}</b><br>이미 실행된 명령을 한 번 더 반복 실행할까요?</div>
+      <div style="display:flex;gap:8px;">
+        <button id="btnRepeatNo" style="flex:1;padding:8px 10px;border:1px solid #78350f;border-radius:8px;background:#292524;color:#fde68a;font-weight:600;cursor:pointer;">취소</button>
+        <button id="btnRepeatYes" style="flex:1;padding:8px 10px;border:none;border-radius:8px;background:#f59e0b;color:#111827;font-weight:800;cursor:pointer;">반복 실행</button>
+      </div>
+    </div>
+  `;
+  overlay.style.display = 'flex';
+  document.getElementById('btnRepeatYes').onclick = async () => {
+    overlay.style.display = 'none';
+    await onConfirm();
+  };
+  document.getElementById('btnRepeatNo').onclick = () => {
+    overlay.style.display = 'none';
+  };
+}
+
 $("btnForceExec").onclick = () => withBusyButton($("btnForceExec"), async () => {
   const tid = Number($("targetAi").value) || null;
-  await sendBg({ type: "V4_FORCE_SCAN_EXEC", tabId: tid });
+  const res = await sendBg({ type: "V4_FORCE_SCAN_EXEC", tabId: tid, forceRepeat: false });
+  if (res?.alreadyExecuted) {
+    showRepeatConfirmBanner(res.summary, () => withBusyButton($("btnForceExec"), async () => {
+      await sendBg({ type: "V4_FORCE_SCAN_EXEC", tabId: tid, forceRepeat: true });
+    }));
+  }
 });
 $("btnResendResult").onclick = () => withBusyButton($("btnResendResult"), async () => {
   const tid = Number($("targetAi").value) || null;

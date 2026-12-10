@@ -10,7 +10,7 @@ ZIP_PATH = DIST / ZIP_NAME
 
 INCLUDE_DIRS = ['bridge', 'extension', 'extension_v3', 'school-ai-server', 'v4']
 INCLUDE_FILES = ['VERSION', 'install.ps1']
-for readme_name in ('README_사용방법.txt', 'AGENT_MANUAL.md'):
+for readme_name in ('README_사용방법.txt', 'AGENT_MANUAL.md', 'GNFLHS-AI-Agent-Install.bat'):
     if (ROOT / readme_name).is_file():
         INCLUDE_FILES.append(readme_name)
 

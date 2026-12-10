@@ -4,7 +4,7 @@
   window.__GNFL_V4_RUNTIME_ID = RUNTIME_ID;
   window.__GNFL_V4_ACTIVE = true;
 
-  const AGENT_VERSION = "4.6.4";
+  const AGENT_VERSION = (typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version) || "";
   const DONE_HASH_STORAGE_KEY = "__GNFL_V4_DONE_HASHES";
 
   let lastUrl = location.href;
@@ -110,16 +110,42 @@
         }
         if (msg.type === "V4_FORCE_SCAN_EXEC") {
           (async () => {
-            const { text, codeBlocks, source } = getLastAssistantText();
-            if (!text) return safeRespond({ ok: false, error: "AI 응답을 찾지 못했습니다." });
-            const found = findExecPayloadInResponse(text, codeBlocks);
+            let targetRes = getLastAssistantText();
+            let found = targetRes?.text ? findExecPayloadInResponse(targetRes.text, targetRes.codeBlocks) : null;
             if (!found) {
+              const nodes = Array.from(document.querySelectorAll('model-response, [data-message-author-role="assistant"], .model-response-text'));
+              for (let i = nodes.length - 1; i >= Math.max(0, nodes.length - 8); i--) {
+                const el = nodes[i];
+                const t = (el.innerText || el.textContent || '').trim();
+                if (!t) continue;
+                const cbs = Array.from(el.querySelectorAll('pre, code')).map(c => (c.innerText || c.textContent || '').trim()).filter(Boolean);
+                const cand = findExecPayloadInResponse(t, cbs);
+                if (cand) {
+                  targetRes = { text: t, codeBlocks: cbs, source: 'recent-assistant' };
+                  found = cand;
+                  break;
+                }
+              }
+            }
+            const { text, source } = targetRes || {};
+            if (!text || !found) {
               return safeRespond({
                 ok: false,
-                error: `마지막 AI 응답(${source})에서 실행 가능한 JSON 명령을 찾지 못했습니다.`
+                error: `최근 AI 응답(${source || 'none'})에서 실행 가능한 JSON 명령을 찾지 못했습니다.`
               });
             }
             const hash = `${text.length}:${text.slice(0, 80)}:${text.slice(-80)}`;
+            const actionsHash = found?.payload?.actions ? ('actions:' + JSON.stringify(found.payload.actions)) : '';
+            const doneSet = loadDoneHashes();
+            if (!msg.forceRepeat && (lastProcessedHash === hash || doneSet.has(hash) || (actionsHash && doneSet.has(actionsHash)))) {
+              const actionsList = Array.isArray(found?.payload?.actions) ? found.payload.actions.map(a => a?.action || 'unknown').join(', ') : 'unknown';
+              return safeRespond({
+                ok: false,
+                alreadyExecuted: true,
+                summary: `${found?.payload?.actions?.length || 0}개 액션 (${actionsList})`,
+                error: '이미 실행 완료된 마지막 JSON 명령입니다.'
+              });
+            }
             lastProcessedHash = hash;
             const r = await executeFoundPayload(found, hash);
             safeRespond(r || { ok: false, error: "실행 응답이 비어 있습니다." });
@@ -127,7 +153,7 @@
           return true;
         }
         if (msg.type === "V4_SEND_MANUAL") {
-          sendToPrompt(window.GNFL_V4_MANUAL, { allowSelfHeal: true })
+          resolveManualText(AGENT_VERSION).then(m => sendToPrompt(m.text, { allowSelfHeal: true }))
             .then(r => safeRespond(r || { ok: false, error: "매뉴얼 전송 응답 없음" }))
             .catch(e => safeRespond({ ok: false, error: e?.message || String(e) }));
           return true;
@@ -462,7 +488,6 @@
         if (isStreaming() || getComposerText(curComposer).length === 0) {
           return { ok: true, via: "button" };
         }
-        if (clickedTimes >= 3) break;
       }
       await sleep(220);
     }
@@ -701,7 +726,8 @@
   async function attachFileToComposer(composer, file) {
     const provider = getProvider();
     const beforePreviews = countAttachmentPreviews(composer);
-    const strategies = provider === "gemini"
+    const isImageFile = String(file?.type || "").startsWith("image/");
+    const strategies = (provider === "gemini" && isImageFile)
       ? [
           { name: "paste", fn: () => attachViaPaste(composer, file) },
           { name: "file-input", fn: () => attachViaFileInput(composer, file) },
@@ -719,7 +745,12 @@
       const triggered = strat.fn();
       if (!triggered) continue;
       attachedVia = strat.name;
-      previewDetected = await waitForPreviewIncrease(composer, beforePreviews, 2000);
+      if (provider === "gemini" && strat.name === "paste") {
+        await sleep(120);
+        previewDetected = true;
+        break;
+      }
+      previewDetected = await waitForPreviewIncrease(composer, beforePreviews, 1000);
       if (previewDetected) break;
     }
     if (!attachedVia) {
@@ -757,7 +788,7 @@
         return { ok: false, error: att.error };
       }
 
-      await sleep(300);
+      await sleep(80);
       const curComposer = findComposer() || composer;
       if (promptText) {
         setComposerText(curComposer, promptText);
@@ -1095,9 +1126,11 @@
               ? cleanRes.results.find(r => r.step === item.step)
               : null;
             try {
-              const nameBase = item.action === "capture_tab"
-                ? `tab_${item.tabId || "active"}`
-                : `screen_mon${item.monitor ?? 1}`;
+              const nameBase = item.fileName
+                ? String(item.fileName).replace(/\.[^.]+$/, "")
+                : (item.action === "capture_tab"
+                  ? `tab_${item.tabId || "active"}`
+                  : `screen_mon${item.monitor ?? 1}`);
               const file = dataUrlToFile(item.dataUrl, nameBase);
               const att = await attachFileToComposer(findComposer() || composer, file);
               if (att.ok) {
@@ -1154,6 +1187,9 @@
           logBg("error", `캡처+결과 전송 실패: ${subRes?.error || "알 수 없는 오류"}`);
         }
         if (hash) saveDoneHash(hash);
+    try {
+      if (found?.payload?.actions) saveDoneHash('actions:' + JSON.stringify(found.payload.actions));
+    } catch {}
         return { ok: Boolean(subRes?.ok), attachedCount, execRes: cleanRes, submitRes: subRes };
       }
 
@@ -1163,6 +1199,9 @@
       chrome.storage.local.set({ v4LastResultText: out }).catch?.(() => {});
       const subRes = await sendToPrompt(out, { allowSelfHeal: true });
       if (hash) saveDoneHash(hash);
+      try {
+        if (found?.payload?.actions) saveDoneHash('actions:' + JSON.stringify(found.payload.actions));
+      } catch {}
       return { ok: Boolean(subRes?.ok), execRes: cleanRes, submitRes: subRes };
     } catch (e) {
       const err = e?.message || String(e);
@@ -1299,11 +1338,11 @@
       <div id="gnfl-hud-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;background:rgba(30,41,59,0.92);border-bottom:1px solid rgba(148,163,184,0.18);cursor:move;user-select:none;">
         <div style="display:flex;align-items:center;gap:7px;min-width:0;">
           <span id="gnfl-hud-conn-dot" style="font-size:11px;color:#4ade80;">●</span>
-          <span id="gnfl-hud-title" style="font-weight:700;color:#f1f5f9;white-space:nowrap;">Bridge v4.6.4</span>
+          <span id="gnfl-hud-title" style="font-weight:700;color:#f1f5f9;white-space:nowrap;">Bridge v${AGENT_VERSION}</span>
           <span id="gnfl-hud-meta" style="font-size:10.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">연결 확인중...</span>
         </div>
         <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
-          <button id="gnfl-hud-clear" title="로그 비우기" style="background:rgba(51,65,85,0.8);border:1px solid rgba(148,163,184,0.25);color:#cbd5e1;border-radius:6px;padding:2px 6px;font-size:10.5px;cursor:pointer;">지우기</button>
+          <button id="gnfl-hud-remind" title="브릿지 사용 매뉴얼을 AI에게 전송" style="background:rgba(14,116,144,0.75);border:1px solid rgba(56,189,248,0.45);color:#e0f2fe;border-radius:6px;padding:2px 6px;font-size:10.5px;font-weight:600;cursor:pointer;">리마인드</button>
           <button id="gnfl-hud-toggle" title="접기/펼치기" style="background:rgba(51,65,85,0.8);border:1px solid rgba(148,163,184,0.25);color:#e2e8f0;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:700;cursor:pointer;">－</button>
         </div>
       </div>
@@ -1329,7 +1368,7 @@
     hudDomBuilt = true;
 
     const toggleBtn = el.querySelector("#gnfl-hud-toggle");
-    const clearBtn = el.querySelector("#gnfl-hud-clear");
+    const remindBtn = el.querySelector("#gnfl-hud-remind");
     const headerEl = el.querySelector("#gnfl-hud-header");
 
     const applyCollapse = () => {
@@ -1337,14 +1376,14 @@
       if (!bodyEl) return;
       if (hudCollapsed) {
         bodyEl.style.display = "none";
-        el.style.width = "195px";
+        el.style.width = "205px";
         if (toggleBtn) toggleBtn.textContent = "□";
-        if (clearBtn) clearBtn.style.display = "none";
+        if (remindBtn) remindBtn.style.display = "inline-block";
       } else {
         bodyEl.style.display = "block";
-        el.style.width = "230px";
+        el.style.width = "235px";
         if (toggleBtn) toggleBtn.textContent = "－";
-        if (clearBtn) clearBtn.style.display = "inline-block";
+        if (remindBtn) remindBtn.style.display = "inline-block";
         const logBox = el.querySelector("#gnfl-hud-logs");
         if (logBox) logBox.scrollTop = logBox.scrollHeight;
       }
@@ -1370,7 +1409,7 @@
 
     headerEl?.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
-      if (e.target === clearBtn || e.target === toggleBtn) return;
+      if (e.target === remindBtn || e.target === toggleBtn) return;
       const rect = el.getBoundingClientRect();
       startX = e.clientX;
       startY = e.clientY;
@@ -1405,7 +1444,7 @@
     });
 
     headerEl?.addEventListener("click", (e) => {
-      if (e.target === clearBtn || e.target === toggleBtn) return;
+      if (e.target === remindBtn || e.target === toggleBtn) return;
       if (dragMoved) { dragMoved = false; return; }
       hudCollapsed = !hudCollapsed;
       applyCollapse();
@@ -1421,11 +1460,42 @@
       if (hudPos) applyHudPosition(hudPos);
     });
 
-    clearBtn?.addEventListener("click", (e) => {
+    async function resolveManualText(targetVersion = AGENT_VERSION) {
+      try {
+        if (isContextValid()) {
+          const remote = await chrome.runtime.sendMessage({ type: "V4_FETCH_MANUAL", version: targetVersion });
+          if (remote?.ok && remote.text) {
+            return { text: remote.text, source: remote.source || `GitHub(v${targetVersion})` };
+          }
+        }
+      } catch {}
+      return { text: window.GNFL_V4_MANUAL || "", source: `로컬내장(v${targetVersion})` };
+    }
+
+    remindBtn?.addEventListener("click", async (e) => {
       e.stopPropagation();
-      hudLogs = [];
-      renderHudLogs();
-      try { chrome.storage?.local?.set({ v4Logs: [] }); } catch {}
+      const prevText = remindBtn.textContent;
+      remindBtn.disabled = true;
+      remindBtn.textContent = "동기화중";
+      try {
+        const { text: manualText, source } = await resolveManualText(AGENT_VERSION);
+        if (!manualText) {
+          logBg("error", "사용 가능한 매뉴얼이 없습니다.");
+          return;
+        }
+        remindBtn.textContent = "전송중";
+        const res = await sendToPrompt(manualText, { allowSelfHeal: true });
+        if (res?.ok) {
+          logBg("ok", `${source} 매뉴얼 주입 완료`);
+        } else {
+          logBg("error", `매뉴얼 주입 실패: ${res?.error || "오류"}`);
+        }
+      } catch (err) {
+        logBg("error", `매뉴얼 주입 오류: ${err?.message || err}`);
+      } finally {
+        remindBtn.disabled = false;
+        remindBtn.textContent = prevText;
+      }
     });
 
     applyCollapse();
@@ -1456,7 +1526,7 @@
     const logBox = el.querySelector("#gnfl-hud-logs");
     const cntEl = el.querySelector("#gnfl-hud-log-count");
     if (!logBox) return;
-    const recent = Array.isArray(hudLogs) ? hudLogs.slice(-40) : [];
+    const recent = Array.isArray(hudLogs) ? hudLogs.slice(-15) : [];
     if (cntEl) cntEl.textContent = `${recent.length}건`;
     if (recent.length === 0) {
       logBox.innerHTML = `<div style="color:#64748b;">대기 중 — 실행 로그가 여기에 실시간 표시됩니다.</div>`;
@@ -1629,3 +1699,4 @@
     chrome.runtime.sendMessage({ type: "V4_POLL_CAPTURE" }).catch(() => {});
   }, 2500);
 })();
+

@@ -1,7 +1,7 @@
 const DEFAULT_PORT = 18974;
 const SERVICE_ID = "gnflhs-bridge-v4";
 const DOCTOR_HOST = "com.gnflhs.bridge_v4_doctor";
-const AGENT_VERSION = "4.6.4";
+const AGENT_VERSION = "4.6.5";
 const AI_HOSTS = ["gemini.google.com", "chatgpt.com", "chat.openai.com", "claude.ai"];
 const BROWSER_ACTIONS = new Set([
   "list_tabs", "open_tab", "switch_tab", "close_tab", "navigate",
@@ -57,11 +57,47 @@ function isScriptableUrl(url = "") {
   return true;
 }
 
+const GITHUB_MANUAL_BASE = "[https://raw.githubusercontent.com/devoursky-dot/gnfl-hub/main/manuals](https://raw.githubusercontent.com/devoursky-dot/gnfl-hub/main/manuals)";
+
+async function fetchRemoteManual(targetVersion = AGENT_VERSION) {
+  const ver = String(targetVersion || AGENT_VERSION).replace(/^v/i, "").trim();
+  const candidates = [
+    { tag: `v${ver}`, url: `${GITHUB_MANUAL_BASE}/v${encodeURIComponent(ver)}.md` },
+    { tag: "latest", url: `${GITHUB_MANUAL_BASE}/latest.md` }
+  ];
+  for (const item of candidates) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      const res = await fetch(`${item.url}?t=${Date.now()}`, { cache: "no-store", signal: ctrl.signal });
+      clearTimeout(timer);
+      if (res.ok) {
+        const text = (await res.text()).trim();
+        if (text && text.includes("GNFLHS Bridge")) {
+          try {
+            const { v4RemoteManualCache = {} } = await chrome.storage.local.get("v4RemoteManualCache");
+            v4RemoteManualCache[ver] = { text, source: `GitHub(${item.tag})`, updatedAt: Date.now() };
+            await chrome.storage.local.set({ v4RemoteManualCache });
+          } catch {}
+          return { ok: true, text, source: `GitHub(${item.tag})`, version: ver };
+        }
+      }
+    } catch {}
+  }
+  try {
+    const { v4RemoteManualCache = {} } = await chrome.storage.local.get("v4RemoteManualCache");
+    if (v4RemoteManualCache[ver]?.text) {
+      return { ok: true, text: v4RemoteManualCache[ver].text, source: `캐시(v${ver})`, version: ver };
+    }
+  } catch {}
+  return { ok: false, error: "원격/캐시 매뉴얼 없음", version: ver };
+}
+
 async function appendLog(level, msg) {
   try {
     const { v4Logs = [] } = await chrome.storage.local.get("v4Logs");
     v4Logs.push({ ts: nowTime(), level, msg: String(msg) });
-    if (v4Logs.length > 150) v4Logs.splice(0, v4Logs.length - 150);
+    if (v4Logs.length > 15) v4Logs.splice(0, v4Logs.length - 15);
     await chrome.storage.local.set({ v4Logs });
   } catch {}
 }
@@ -1171,10 +1207,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return safeRespond({ ok: false, error: "열린 AI 탭이 없습니다." });
         }
         await setExecState("running", "명령스캔중");
-        const res = await sendMessageToAiTab(targetTabId, { type: "V4_FORCE_SCAN_EXEC" }, { activate: true, timeoutMs: 140000 });
+        const res = await sendMessageToAiTab(targetTabId, { type: "V4_FORCE_SCAN_EXEC", forceRepeat: Boolean(msg.forceRepeat) }, { activate: true, timeoutMs: 140000 });
         if (res?.ok) {
           await setExecState("done", "명령실행완료");
-          await appendLog("ok", "마지막 AI JSON 명령 수동 감지/실행 완료");
+          await appendLog("ok", msg.forceRepeat ? "마지막 AI JSON 명령 사용자 확인 후 반복 실행 완료" : "마지막 AI JSON 명령 수동 감지/실행 완료");
+        } else if (res?.alreadyExecuted) {
+          await setExecState("idle", "대기중");
+          await appendLog("info", `중복 실행 확인 대기: ${res.summary || '마지막 JSON'}`);
         } else {
           await setExecState("error", "스캔실패", res?.error || "명령 없음");
           await appendLog("error", `마지막 JSON 스캔 실패: ${res?.error || "실행 명령 없음"}`);
@@ -1233,6 +1272,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await appendLog("error", `교체 실패: ${res?.error}`);
         }
         return safeRespond(res);
+      }
+      if (msg.type === "V4_FETCH_MANUAL") {
+        const fetched = await fetchRemoteManual(msg.version || AGENT_VERSION);
+        return safeRespond(fetched);
       }
       if (msg.type === "V4_SEND_MANUAL") {
         const targetTabId = await resolveTargetAiTabId(msg.tabId || null);
@@ -1346,22 +1389,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           }
           const normalized = normalizeStepResult(name, rawResult);
 
-          // capture_screen / capture_tab 등에서 반환된 dataUrl 이미지를 실제 파일 첨부용으로 분리 수집
+          // capture_screen / capture_tab / pack_zip 등에서 반환된 dataUrl 파일(이미지/ZIP)을 실제 파일 첨부용으로 분리 수집
           if (
             normalized.ok &&
             typeof normalized.dataUrl === "string" &&
-            normalized.dataUrl.startsWith("data:image/") &&
+            (normalized.dataUrl.startsWith("data:image/") || normalized.dataUrl.startsWith("data:application/zip")) &&
             act?.attach !== false
           ) {
             attachments.push({
               step: i + 1,
               action: name,
+              fileName: normalized.fileName || null,
               monitor: normalized.monitor ?? null,
               tabId: normalized.tabId ?? null,
               width: normalized.width ?? null,
               height: normalized.height ?? null,
               bytes: normalized.bytes ?? normalized.base64Length ?? null,
-              mime: normalized.mime || "image/jpeg",
+              mime: normalized.mime || (normalized.dataUrl.startsWith("data:application/zip") ? "application/zip" : "image/jpeg"),
               dataUrl: normalized.dataUrl
             });
             // 텍스트 JSON에서는 거대한 base64 문자열을 제거하고 첨부 예정 메타데이터만 유지
