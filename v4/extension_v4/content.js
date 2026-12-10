@@ -152,6 +152,21 @@
           })().catch(e => safeRespond({ ok: false, error: e?.message || String(e) }));
           return true;
         }
+        if (msg.type === "V4_ORGANIZE_MEMORY") {
+          (async () => {
+            let manualText = "";
+            const remote = await chrome.runtime.sendMessage({ type: "V4_FETCH_MEMORY_MANUAL" }).catch(() => null);
+            if (remote?.ok && remote.text) {
+              manualText = remote.text;
+            } else {
+              manualText = String(window.GNFL_V4_MEMORY_MANUAL || "");
+            }
+            const promptMsg = `${manualText}\n\n[요청] 위 매뉴얼 규약에 따라 지금까지의 대화 내용을 '성공'과 '실패' 항목별로 정리하여 save_structured_memories JSON 명령 블록만 출력해 주세요.`;
+            const r = await sendToPrompt(promptMsg, { allowSelfHeal: true });
+            safeRespond(r || { ok: false, error: "기억정리 프롬프트 전송 응답 없음" });
+          })().catch(e => safeRespond({ ok: false, error: e?.message || String(e) }));
+          return true;
+        }
         if (msg.type === "V4_SEND_MANUAL") {
           resolveManualText(AGENT_VERSION).then(m => sendToPrompt(m.text, { allowSelfHeal: true }))
             .then(r => safeRespond(r || { ok: false, error: "매뉴얼 전송 응답 없음" }))

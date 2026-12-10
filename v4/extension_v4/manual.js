@@ -71,4 +71,36 @@
 방금 응답에서 프로토콜 위반(${reason})이 감지되었습니다.
 - 실제로 실행하려면 반드시 \`\`\`json { "mode": "exec", "actions": [...] } \`\`\` 블록을 출력하세요.
 - 실행 결과를 추측하거나 지어내지 말고, 올바른 JSON 블록만 다시 출력해 주세요.`;
+
+  window.GNFL_V4_MEMORY_MANUAL = `# GNFLHS Bridge - 클라우드 기억저장소 정리 매뉴얼 (성공 / 실패 항목 분류)
+지금까지의 대화 내용을 검토해 재사용 가치가 있는 핵심 내용을 **성공**과 **실패** 항목별로 분류·요약하고, 부가 설명 없이 아래 단일 JSON 코드 블록만 출력하세요.
+
+\`\`\`json
+{
+  "mode": "exec",
+  "actions": [
+    {
+      "action": "save_structured_memories",
+      "items": [
+        {
+          "outcome": "성공",
+          "topic_slug": "topic-slug",
+          "topic_title": "주제 제목",
+          "category": "project",
+          "title": "[성공] 핵심 성공 사례 요약",
+          "content": "- **조치:** 구체적 내용\\n- **결과:** 검증된 성과"
+        },
+        {
+          "outcome": "실패",
+          "topic_slug": "topic-slug",
+          "topic_title": "주제 제목",
+          "category": "knowledge",
+          "title": "[실패] 실패 원인 및 교훈 요약",
+          "content": "- **실패 현상:** 오류 및 시행착오\\n- **교훈:** 재발 방지 규칙"
+        }
+      ]
+    }
+  ]
+}
+\`\`\``;
 })();

@@ -1277,6 +1277,44 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const fetched = await fetchRemoteManual(msg.version || AGENT_VERSION);
         return safeRespond(fetched);
       }
+      if (msg.type === "V4_FETCH_MEMORY_MANUAL") {
+        const urls = [
+          "https://raw.githubusercontent.com/devoursky-dot/devoursky-AI-agent/main/manuals/memory_organize.md",
+          "https://raw.githubusercontent.com/devoursky-dot/gnfl-hub/main/manuals/memory_organize.md"
+        ];
+        for (const u of urls) {
+          try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 5000);
+            const r = await fetch(`${u}?t=${Date.now()}`, { cache: "no-store", signal: ctrl.signal });
+            clearTimeout(t);
+            if (r.ok) {
+              const text = (await r.text()).trim();
+              if (text && text.includes("save_structured_memories")) {
+                return safeRespond({ ok: true, text, source: "GitHub" });
+              }
+            }
+          } catch {}
+        }
+        return safeRespond({ ok: false, error: "GitHub 기억정리 매뉴얼 조회 실패" });
+      }
+      if (msg.type === "V4_ORGANIZE_MEMORY") {
+        const targetTabId = await resolveTargetAiTabId(msg.tabId || null);
+        if (!targetTabId) {
+          await appendLog("error", "기억정리 실패: 열린 AI 탭이 없습니다.");
+          return safeRespond({ ok: false, error: "열린 AI 탭이 없습니다." });
+        }
+        await setExecState("running", "기억정리전송중");
+        const res = await sendMessageToAiTab(targetTabId, { type: "V4_ORGANIZE_MEMORY" }, { activate: true, timeoutMs: 15000 });
+        if (res?.ok) {
+          await setExecState("done", "기억정리요청");
+          await appendLog("ok", `AI 탭(${targetTabId})에 GitHub 기억정리 매뉴얼 전송 완료`);
+        } else {
+          await setExecState("error", "기억정리오류", res?.error || "전송 실패");
+          await appendLog("error", `기억정리 전송 실패: ${res?.error || "알 수 없는 오류"}`);
+        }
+        return safeRespond(res);
+      }
       if (msg.type === "V4_SEND_MANUAL") {
         const targetTabId = await resolveTargetAiTabId(msg.tabId || null);
         if (!targetTabId) {

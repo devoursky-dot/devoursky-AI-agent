@@ -246,6 +246,17 @@ $("btnResendResult").onclick = () => withBusyButton($("btnResendResult"), async 
   await sendBg({ type: "V4_RESEND_LAST_RESULT", tabId: tid });
 });
 $("btnClear").onclick = () => sendBg({ type: "V4_CLEAR_LOGS" });
+if ($("btnOrganizeMemory")) {
+  $("btnOrganizeMemory").onclick = () => withBusyButton($("btnOrganizeMemory"), async () => {
+    const tid = Number($("targetAi").value) || null;
+    await sendBg({ type: "V4_ORGANIZE_MEMORY", tabId: tid });
+  });
+}
+if ($("btnOpenPortal")) {
+  $("btnOpenPortal").onclick = () => {
+    chrome.tabs.create({ url: "https://devoursky-ai-agent.web.app/" });
+  };
+}
 
 checkBridge();
 loadAiTabs();

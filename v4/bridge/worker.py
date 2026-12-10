@@ -282,6 +282,9 @@ def execute_action(act: dict):
     if kind == "file_exists":
         p = pathlib.Path(str(act.get("path", "")))
         return {"ok": True, "path": str(p), "exists": p.exists(), "isDir": p.is_dir() if p.exists() else False}
+    if kind == "save_structured_memories":
+        import memory_organizer
+        return memory_organizer.save_structured_memories(act.get("items") or [])
     if kind == "list_monitors":
         return list_monitors()
     if kind == "capture_screen":
