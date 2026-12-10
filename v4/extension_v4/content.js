@@ -4,7 +4,7 @@
   window.__GNFL_V4_RUNTIME_ID = RUNTIME_ID;
   window.__GNFL_V4_ACTIVE = true;
 
-  const AGENT_VERSION = "4.6.3";
+  const AGENT_VERSION = "4.6.4";
   const DONE_HASH_STORAGE_KEY = "__GNFL_V4_DONE_HASHES";
 
   let lastUrl = location.href;
@@ -1251,6 +1251,361 @@
       }
     }
   }
+
+  // 상시 표시형 실시간 브릿지 상태 및 작업 로그 콘솔 패널
+  let hudEl = null;
+  let hudTickTimer = null;
+  let hudStatusTimer = null;
+  let hudState = null;
+  let hudBridge = { online: true, version: AGENT_VERSION, slot: "-", workerPort: 0, workerPid: 0, supervisorPort: 18974, error: "", ts: "" };
+  let hudLogs = [];
+  let hudCollapsed = false;
+  let hudPos = null;
+  let hudDragging = false;
+  let hudDomBuilt = false;
+
+  function escapeHtml(s) {
+    return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function ensureStatusHud() {
+    if (hudEl && document.body?.contains(hudEl)) return hudEl;
+    if (!document.body) return null;
+
+    const el = document.createElement("div");
+    el.id = "gnfl-v4-live-hud";
+    el.style.cssText = [
+      "position:fixed",
+      "right:16px",
+      "bottom:16px",
+      "z-index:2147483646",
+      "width:230px",
+      "max-width:calc(100vw - 32px)",
+      "border-radius:12px",
+      "font-family:'Segoe UI',system-ui,sans-serif",
+      "font-size:12px",
+      "line-height:1.4",
+      "color:#f8fafc",
+      "background:rgba(15,23,42,0.95)",
+      "border:1px solid rgba(56,189,248,0.45)",
+      "box-shadow:0 12px 32px rgba(0,0,0,0.45)",
+      "backdrop-filter:blur(8px)",
+      "pointer-events:auto",
+      "overflow:hidden",
+      "transition:width .18s ease, border-color .2s ease"
+    ].join(";");
+
+    el.innerHTML = `
+      <div id="gnfl-hud-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;background:rgba(30,41,59,0.92);border-bottom:1px solid rgba(148,163,184,0.18);cursor:move;user-select:none;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+          <span id="gnfl-hud-conn-dot" style="font-size:11px;color:#4ade80;">●</span>
+          <span id="gnfl-hud-title" style="font-weight:700;color:#f1f5f9;white-space:nowrap;">Bridge v4.6.4</span>
+          <span id="gnfl-hud-meta" style="font-size:10.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">연결 확인중...</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+          <button id="gnfl-hud-clear" title="로그 비우기" style="background:rgba(51,65,85,0.8);border:1px solid rgba(148,163,184,0.25);color:#cbd5e1;border-radius:6px;padding:2px 6px;font-size:10.5px;cursor:pointer;">지우기</button>
+          <button id="gnfl-hud-toggle" title="접기/펼치기" style="background:rgba(51,65,85,0.8);border:1px solid rgba(148,163,184,0.25);color:#e2e8f0;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:700;cursor:pointer;">－</button>
+        </div>
+      </div>
+      <div id="gnfl-hud-body">
+        <div id="gnfl-hud-status-box" style="padding:6px 8px;border-bottom:1px solid rgba(148,163,184,0.15);background:rgba(15,23,42,0.65);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span id="gnfl-hud-exec-label" style="font-weight:600;color:#38bdf8;">● 대기중</span>
+            <span id="gnfl-hud-exec-time" style="font-size:11px;color:#94a3b8;font-variant-numeric:tabular-nums;"></span>
+          </div>
+          <div id="gnfl-hud-exec-detail" style="display:none;margin-top:4px;font-family:Consolas,monospace;font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+          <div id="gnfl-hud-exec-err" style="display:none;margin-top:4px;font-family:Consolas,monospace;font-size:11px;color:#fca5a5;word-break:break-all;"></div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:3px 8px;font-size:10px;color:#94a3b8;background:rgba(2,6,23,0.45);">
+          <span>실시간 작업 로그</span>
+          <span id="gnfl-hud-log-count">0건</span>
+        </div>
+        <div id="gnfl-hud-logs" style="max-height:115px;overflow-y:auto;padding:5px 8px 6px;font-family:Consolas,'Malgun Gothic',monospace;font-size:10px;line-height:1.45;background:rgba(2,6,23,0.72);"></div>
+      </div>
+    `;
+
+    document.body.appendChild(el);
+    hudEl = el;
+    hudDomBuilt = true;
+
+    const toggleBtn = el.querySelector("#gnfl-hud-toggle");
+    const clearBtn = el.querySelector("#gnfl-hud-clear");
+    const headerEl = el.querySelector("#gnfl-hud-header");
+
+    const applyCollapse = () => {
+      const bodyEl = el.querySelector("#gnfl-hud-body");
+      if (!bodyEl) return;
+      if (hudCollapsed) {
+        bodyEl.style.display = "none";
+        el.style.width = "195px";
+        if (toggleBtn) toggleBtn.textContent = "□";
+        if (clearBtn) clearBtn.style.display = "none";
+      } else {
+        bodyEl.style.display = "block";
+        el.style.width = "230px";
+        if (toggleBtn) toggleBtn.textContent = "－";
+        if (clearBtn) clearBtn.style.display = "inline-block";
+        const logBox = el.querySelector("#gnfl-hud-logs");
+        if (logBox) logBox.scrollTop = logBox.scrollHeight;
+      }
+      try { chrome.storage?.local?.set({ v4HudCollapsed: hudCollapsed }); } catch {}
+    };
+
+    const applyHudPosition = (pos) => {
+      if (!pos || typeof pos.left !== "number" || typeof pos.top !== "number") return;
+      const maxL = Math.max(8, window.innerWidth - (el.offsetWidth || 230) - 8);
+      const maxT = Math.max(8, window.innerHeight - (el.offsetHeight || 40) - 8);
+      const clampedL = Math.min(Math.max(8, pos.left), maxL);
+      const clampedT = Math.min(Math.max(8, pos.top), maxT);
+      el.style.right = "auto";
+      el.style.bottom = "auto";
+      el.style.left = clampedL + "px";
+      el.style.top = clampedT + "px";
+    };
+
+    if (hudPos) requestAnimationFrame(() => applyHudPosition(hudPos));
+
+    let dragMoved = false;
+    let startX = 0, startY = 0, origLeft = 0, origTop = 0;
+
+    headerEl?.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      if (e.target === clearBtn || e.target === toggleBtn) return;
+      const rect = el.getBoundingClientRect();
+      startX = e.clientX;
+      startY = e.clientY;
+      origLeft = rect.left;
+      origTop = rect.top;
+      dragMoved = false;
+      hudDragging = true;
+
+      const onMove = (ev) => {
+        if (!hudDragging) return;
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (!dragMoved && Math.hypot(dx, dy) < 4) return;
+        dragMoved = true;
+        const nextPos = { left: origLeft + dx, top: origTop + dy };
+        applyHudPosition(nextPos);
+      };
+
+      const onUp = () => {
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        hudDragging = false;
+        if (dragMoved) {
+          const r = el.getBoundingClientRect();
+          hudPos = { left: Math.round(r.left), top: Math.round(r.top) };
+          try { chrome.storage?.local?.set({ v4HudPos: hudPos }); } catch {}
+        }
+      };
+
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+
+    headerEl?.addEventListener("click", (e) => {
+      if (e.target === clearBtn || e.target === toggleBtn) return;
+      if (dragMoved) { dragMoved = false; return; }
+      hudCollapsed = !hudCollapsed;
+      applyCollapse();
+    });
+
+    toggleBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hudCollapsed = !hudCollapsed;
+      applyCollapse();
+    });
+
+    window.addEventListener("resize", () => {
+      if (hudPos) applyHudPosition(hudPos);
+    });
+
+    clearBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hudLogs = [];
+      renderHudLogs();
+      try { chrome.storage?.local?.set({ v4Logs: [] }); } catch {}
+    });
+
+    applyCollapse();
+    return el;
+  }
+
+  function renderHudBridge() {
+    const el = ensureStatusHud();
+    if (!el) return;
+    const dot = el.querySelector("#gnfl-hud-conn-dot");
+    const meta = el.querySelector("#gnfl-hud-meta");
+    const b = hudBridge || {};
+    if (b.online) {
+      if (dot) dot.style.color = "#4ade80";
+      const slotTxt = b.slot && b.slot !== "-" ? `${b.slot}` : "online";
+      const portTxt = b.workerPort ? `:${b.workerPort}` : "";
+      const pidTxt = b.workerPid ? ` (PID ${b.workerPid})` : "";
+      if (meta) meta.textContent = `● 연결됨 · ${slotTxt}${portTxt}${pidTxt}`;
+    } else {
+      if (dot) dot.style.color = "#f87171";
+      if (meta) meta.textContent = `✕ 끊김 (${b.error || "오프라인"})`;
+    }
+  }
+
+  function renderHudLogs() {
+    const el = ensureStatusHud();
+    if (!el) return;
+    const logBox = el.querySelector("#gnfl-hud-logs");
+    const cntEl = el.querySelector("#gnfl-hud-log-count");
+    if (!logBox) return;
+    const recent = Array.isArray(hudLogs) ? hudLogs.slice(-40) : [];
+    if (cntEl) cntEl.textContent = `${recent.length}건`;
+    if (recent.length === 0) {
+      logBox.innerHTML = `<div style="color:#64748b;">대기 중 — 실행 로그가 여기에 실시간 표시됩니다.</div>`;
+      return;
+    }
+    logBox.innerHTML = recent.map((item) => {
+      const lvl = String(item?.level || "info");
+      let c = "#cbd5e1";
+      let badge = "•";
+      if (lvl === "error") { c = "#fca5a5"; badge = "✕"; }
+      else if (lvl === "warn") { c = "#fcd34d"; badge = "!"; }
+      else if (lvl === "ok" || lvl === "done") { c = "#86efac"; badge = "✓"; }
+      return `<div style="color:${c};margin-bottom:2px;word-break:break-word;">` +
+        `<span style="color:#64748b;">[${escapeHtml(item?.ts || "")}]</span> ` +
+        `<span>${badge} ${escapeHtml(item?.msg || "")}</span>` +
+        `</div>`;
+    }).join("");
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function renderStatusHud(st) {
+    hudState = st;
+    const el = ensureStatusHud();
+    if (!el) return;
+    if (hudTickTimer) { clearInterval(hudTickTimer); hudTickTimer = null; }
+
+    const lblEl = el.querySelector("#gnfl-hud-exec-label");
+    const timeEl = el.querySelector("#gnfl-hud-exec-time");
+    const detEl = el.querySelector("#gnfl-hud-exec-detail");
+    const errEl = el.querySelector("#gnfl-hud-exec-err");
+
+    const updateText = () => {
+      const s = hudState || { status: "idle", label: "대기중" };
+      const elapsed = s.startedAt ? ((Date.now() - s.startedAt) / 1000).toFixed(1) + "s" : "";
+      let dot = "●";
+      let border = hudBridge?.online === false ? "rgba(239,68,68,0.75)" : "rgba(56,189,248,0.45)";
+      let accent = "#94a3b8";
+
+      if (!v4Enabled) {
+        dot = "⏸"; accent = "#fbbf24"; border = "rgba(251,191,36,0.55)";
+      } else if (isAttaching) {
+        dot = "📎"; accent = "#c084fc"; border = "rgba(192,132,252,0.65)";
+      } else if (s.status === "running" || isRunning) {
+        dot = "⟳"; accent = "#38bdf8"; border = "rgba(56,189,248,0.85)";
+      } else if (s.status === "done") {
+        dot = "✓"; accent = "#4ade80"; border = "rgba(34,197,94,0.65)";
+      } else if (s.status === "error") {
+        dot = "✕"; accent = "#f87171"; border = "rgba(239,68,68,0.8)";
+      }
+
+      el.style.borderColor = border;
+      let mainLabel = s.label || "대기중";
+      if (!v4Enabled) mainLabel = "일시정지됨 (확장 비활성)";
+      else if (isAttaching && s.status !== "running") mainLabel = "캡처/파일 자동 첨부 중...";
+      else if (isRunning && s.status !== "running") mainLabel = "AI 지시 파싱 및 브릿지 전달 중...";
+
+      if (lblEl) {
+        lblEl.style.color = accent;
+        lblEl.textContent = `${dot} ${mainLabel}`;
+      }
+      if (timeEl) {
+        timeEl.textContent = elapsed || s.ts || "";
+      }
+      if (detEl) {
+        if (s.detail) {
+          detEl.style.display = "block";
+          detEl.textContent = `↳ ${s.detail}`;
+        } else {
+          detEl.style.display = "none";
+        }
+      }
+      if (errEl) {
+        if (s.status === "error" && s.lastError) {
+          errEl.style.display = "block";
+          errEl.textContent = `오류: ${s.lastError}`;
+        } else {
+          errEl.style.display = "none";
+        }
+      }
+    };
+
+    updateText();
+    if (st?.status === "running" || isRunning || isAttaching) {
+      hudTickTimer = setInterval(updateText, 200);
+    }
+  }
+
+  function pollHudBridgeStatus() {
+    if (!isContextValid()) return;
+    try {
+      chrome.runtime.sendMessage({ type: "V4_STATUS" }, (res) => {
+        if (chrome.runtime.lastError) return;
+        if (res && typeof res === "object") {
+          hudBridge = {
+            online: Boolean(res.ok),
+            version: res.version || AGENT_VERSION,
+            slot: res.slot || "-",
+            workerPort: res.workerPort || 0,
+            workerPid: res.workerPid || 0,
+            supervisorPort: res.supervisorPort || 18974,
+            error: res.error || "",
+            ts: new Date().toTimeString().slice(0, 8),
+          };
+          renderHudBridge();
+          renderStatusHud(hudState);
+        }
+      });
+    } catch {}
+  }
+
+  try {
+    chrome.storage?.local?.get(["v4ExecState", "v4BridgeState", "v4Logs", "v4HudCollapsed", "v4HudPos"], (r) => {
+      if (typeof r?.v4HudCollapsed === "boolean") hudCollapsed = r.v4HudCollapsed;
+      if (r?.v4HudPos && typeof r.v4HudPos.left === "number") hudPos = r.v4HudPos;
+      if (r?.v4BridgeState) hudBridge = r.v4BridgeState;
+      if (Array.isArray(r?.v4Logs)) hudLogs = r.v4Logs;
+      ensureStatusHud();
+      renderHudBridge();
+      renderHudLogs();
+      renderStatusHud(r?.v4ExecState || { status: "idle", label: "대기중" });
+    });
+    chrome.storage?.onChanged?.addListener((ch, area) => {
+      if (area !== "local") return;
+      if (ch.v4ExecState) renderStatusHud(ch.v4ExecState.newValue);
+      if (ch.v4BridgeState) { hudBridge = ch.v4BridgeState.newValue; renderHudBridge(); renderStatusHud(hudState); }
+      if (ch.v4Logs) { hudLogs = ch.v4Logs.newValue || []; renderHudLogs(); }
+      if (ch.v4HudCollapsed && typeof ch.v4HudCollapsed.newValue === "boolean") {
+        hudCollapsed = ch.v4HudCollapsed.newValue;
+        if (hudEl) {
+          const bodyEl = hudEl.querySelector("#gnfl-hud-body");
+          const toggleBtn = hudEl.querySelector("#gnfl-hud-toggle");
+          const clearBtn = hudEl.querySelector("#gnfl-hud-clear");
+          if (bodyEl) bodyEl.style.display = hudCollapsed ? "none" : "block";
+          hudEl.style.width = hudCollapsed ? "195px" : "230px";
+          if (toggleBtn) toggleBtn.textContent = hudCollapsed ? "□" : "－";
+          if (clearBtn) clearBtn.style.display = hudCollapsed ? "none" : "inline-block";
+        }
+      }
+      if (ch.v4HudPos && ch.v4HudPos.newValue && hudEl && !hudDragging) {
+        hudPos = ch.v4HudPos.newValue;
+        hudEl.style.right = "auto";
+        hudEl.style.bottom = "auto";
+        hudEl.style.left = hudPos.left + "px";
+        hudEl.style.top = hudPos.top + "px";
+      }
+    });
+    setTimeout(() => { ensureStatusHud(); pollHudBridgeStatus(); }, 600);
+    hudStatusTimer = setInterval(pollHudBridgeStatus, 2500);
+  } catch {}
 
   // MutationObserver + setInterval 하이브리드 감지 (응답 종료 직후 반응 속도 향상 + 누락 방지)
   try {

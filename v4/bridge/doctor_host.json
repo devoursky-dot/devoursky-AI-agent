@@ -1,9 +1,0 @@
-{
-  "name": "com.gnflhs.bridge_v4_doctor",
-  "description": "GNFLHS Bridge v4 Self-Healing Doctor",
-  "path": "C:\\AI-agent\\v4\\bridge\\doctor_host.cmd",
-  "type": "stdio",
-  "allowed_origins": [
-    "chrome-extension://ihcbekoicolepbanjebjgefcpccfmnln/"
-  ]
-}

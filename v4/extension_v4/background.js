@@ -1,7 +1,7 @@
 const DEFAULT_PORT = 18974;
 const SERVICE_ID = "gnflhs-bridge-v4";
 const DOCTOR_HOST = "com.gnflhs.bridge_v4_doctor";
-const AGENT_VERSION = "4.6.3";
+const AGENT_VERSION = "4.6.4";
 const AI_HOSTS = ["gemini.google.com", "chatgpt.com", "chat.openai.com", "claude.ai"];
 const BROWSER_ACTIONS = new Set([
   "list_tabs", "open_tab", "switch_tab", "close_tab", "navigate",
@@ -10,6 +10,7 @@ const BROWSER_ACTIONS = new Set([
 ]);
 
 chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
+updateActionBadge("idle", "대기중");
 
 let cachedPort = DEFAULT_PORT;
 let doctorPromise = null;
@@ -65,9 +66,50 @@ async function appendLog(level, msg) {
   } catch {}
 }
 
-async function setExecState(status, label, lastError = "") {
+function updateActionBadge(status, label = "") {
   try {
-    await chrome.storage.local.set({ v4ExecState: { status, label, lastError: String(lastError || ""), ts: nowTime() } });
+    if (!chrome.action) return;
+    let text = "ON";
+    let color = "#16a34a";
+    if (status === "running") {
+      const m = String(label || "").match(/(\d+\/\d+)/);
+      text = m ? m[1] : "RUN";
+      color = "#0284c7";
+    } else if (status === "error") {
+      text = "ERR";
+      color = "#dc2626";
+    } else if (status === "offline") {
+      text = "OFF";
+      color = "#64748b";
+    } else if (status === "done") {
+      text = "OK";
+      color = "#16a34a";
+    }
+    chrome.action.setBadgeText({ text }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ color }).catch(() => {});
+    chrome.action.setTitle({ title: `GNFLHS Bridge v4.6.4 - ${label || status}` }).catch(() => {});
+  } catch {}
+}
+
+async function setExecState(status, label, lastError = "", meta = {}) {
+  try {
+    const prevRes = await chrome.storage.local.get("v4ExecState").catch(() => ({}));
+    const prev = prevRes?.v4ExecState || {};
+    const startedAt = status === "running"
+      ? (prev.status === "running" && prev.startedAt ? prev.startedAt : Date.now())
+      : null;
+    const stateObj = {
+      status,
+      label,
+      detail: String(meta?.detail || ""),
+      step: Number(meta?.step || 0),
+      total: Number(meta?.total || 0),
+      startedAt,
+      lastError: String(lastError || ""),
+      ts: nowTime(),
+    };
+    await chrome.storage.local.set({ v4ExecState: stateObj });
+    updateActionBadge(status, label);
   } catch {}
 }
 
@@ -1032,17 +1074,68 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       if (msg.type === "V4_STATUS") {
         const st = await callBridgeRaw("/bridge-status", null, 3500);
+        const cur = (await chrome.storage.local.get("v4ExecState").catch(() => ({})))?.v4ExecState;
         if (st.ok) {
           consecutiveStatusFails = 0;
           if (st.supervisorPort) await setActivePort(st.supervisorPort);
+          await chrome.storage.local.set({
+            v4BridgeState: {
+              online: true,
+              version: st.version || AGENT_VERSION,
+              slot: st.slot || "-",
+              workerPort: st.workerPort || 0,
+              workerPid: st.workerPid || 0,
+              supervisorPort: st.supervisorPort || cachedPort,
+              error: "",
+              ts: nowTime(),
+            }
+          }).catch(() => {});
+          if (st?.activeTask) {
+            const t = st.activeTask;
+            await setExecState("running", `실행중 (${t.step || 1}/${t.total || 1}: ${t.kind})`, "", {
+              step: t.step || 1,
+              total: t.total || 1,
+              detail: t.detail || "",
+            });
+          } else if (!cur || cur.status !== "running") {
+            updateActionBadge(cur?.status === "error" ? "error" : "idle", "대기중");
+          }
           return safeRespond(st);
         }
+        await chrome.storage.local.set({
+          v4BridgeState: {
+            online: false,
+            version: AGENT_VERSION,
+            slot: "-",
+            workerPort: 0,
+            workerPid: 0,
+            supervisorPort: cachedPort,
+            error: String(st?.error || "연결 끊김"),
+            ts: nowTime(),
+          }
+        }).catch(() => {});
+        updateActionBadge("offline", "브릿지 끊김");
         consecutiveStatusFails++;
         if (st.portConflict || consecutiveStatusFails >= 2) {
           const cmd = st.portConflict ? "heal" : "ensure";
           const healed = await autoEnsureOrHeal(cmd, st.portConflict ? st.error : "브릿지 연결 끊김 감지");
           if (healed?.ok) {
             const st2 = await callBridgeRaw("/bridge-status", null, 3500, healed.port || null);
+            if (st2?.ok) {
+              updateActionBadge("idle", "복구완료");
+              await chrome.storage.local.set({
+                v4BridgeState: {
+                  online: true,
+                  version: st2.version || AGENT_VERSION,
+                  slot: st2.slot || "-",
+                  workerPort: st2.workerPort || 0,
+                  workerPid: st2.workerPid || 0,
+                  supervisorPort: st2.supervisorPort || cachedPort,
+                  error: "",
+                  ts: nowTime(),
+                }
+              }).catch(() => {});
+            }
             return safeRespond(st2);
           }
         }
@@ -1214,7 +1307,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (msg.type === "V4_EXEC") {
         const actions = Array.isArray(msg.actions) ? msg.actions : [];
         const batchId = String(msg.batchId || `exec_${Date.now()}`);
-        await setExecState("running", `실행중 (0/${actions.length})`);
+        await setExecState("running", `실행중 (0/${actions.length})`, "", { step: 0, total: actions.length, detail: "배치 시작" });
         await appendLog("info", `배치 실행 시작 (${actions.length}개)`);
         const results = [];
         const attachments = [];
@@ -1224,7 +1317,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         for (let i = 0; i < actions.length; i++) {
           const act = actions[i];
           const name = String(act?.action || "unknown");
-          await setExecState("running", `실행중 (${i + 1}/${actions.length}: ${name})`);
+          const detailText = String(act?.command || act?.path || act?.url || act?.selector || "").replace(/\s+/g, " ").slice(0, 90);
+          await setExecState("running", `실행중 (${i + 1}/${actions.length}: ${name})`, "", {
+            step: i + 1,
+            total: actions.length,
+            detail: detailText,
+          });
           let rawResult;
           if (BROWSER_ACTIONS.has(name)) {
             try {

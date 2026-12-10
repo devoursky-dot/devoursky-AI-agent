@@ -1,10 +1,37 @@
 import base64, io, json, os, pathlib, subprocess, sys, threading, time, traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "4.6.3"
+VERSION = "4.6.4"
 BASE_DIR = pathlib.Path(__file__).resolve().parent
 CAPTURE_LOCK = threading.Lock()
 PENDING_CAPTURE = None
+ACTIVE_TASK_LOCK = threading.Lock()
+ACTIVE_TASK = None
+
+def _set_active_task(kind: str, detail: str = "", step: int = 0, total: int = 0):
+    global ACTIVE_TASK
+    with ACTIVE_TASK_LOCK:
+        if not kind:
+            ACTIVE_TASK = None
+        else:
+            ACTIVE_TASK = {
+                "kind": kind,
+                "detail": detail[:140],
+                "step": step,
+                "total": total,
+                "startedAt": time.time(),
+            }
+
+def _hidden_subprocess_kwargs():
+    if os.name != "nt":
+        return {}
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0  # SW_HIDE
+    return {
+        "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+        "startupinfo": si,
+    }
 
 def _to_text(val):
     if val is None:
@@ -22,11 +49,13 @@ def run_powershell(cmd: str, timeout: int = 120):
     try:
         p = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_cmd],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
+            **_hidden_subprocess_kwargs(),
         )
         return {
             "ok": p.returncode == 0,
@@ -142,6 +171,21 @@ def execute_action(act: dict):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(str(act.get("content", "")), encoding="utf-8")
         return {"ok": True, "path": str(p), "bytes": p.stat().st_size}
+    if kind == "list_dir":
+        p = pathlib.Path(str(act.get("path", ".")))
+        if not p.exists() or not p.is_dir():
+            return {"ok": False, "error": f"Directory not found: {p}"}
+        items = []
+        for child in sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))[:300]:
+            items.append({
+                "name": child.name,
+                "isDir": child.is_dir(),
+                "size": 0 if child.is_dir() else child.stat().st_size,
+            })
+        return {"ok": True, "path": str(p.resolve()), "items": items}
+    if kind == "file_exists":
+        p = pathlib.Path(str(act.get("path", "")))
+        return {"ok": True, "path": str(p), "exists": p.exists(), "isDir": p.is_dir() if p.exists() else False}
     if kind == "list_monitors":
         return list_monitors()
     if kind == "capture_screen":
@@ -221,7 +265,11 @@ class WorkerHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self._send(200, {"ok": True, "version": VERSION, "pid": os.getpid(), "ts": time.time()})
+            with ACTIVE_TASK_LOCK:
+                task_copy = dict(ACTIVE_TASK) if ACTIVE_TASK else None
+            if task_copy:
+                task_copy["elapsedSec"] = round(time.time() - task_copy["startedAt"], 1)
+            return self._send(200, {"ok": True, "version": VERSION, "pid": os.getpid(), "ts": time.time(), "activeTask": task_copy})
         return self._send(404, {"ok": False, "error": "Not Found"})
 
     def do_POST(self):
@@ -234,8 +282,11 @@ class WorkerHandler(BaseHTTPRequestHandler):
         if self.path == "/exec":
             actions = data.get("actions") or []
             results = []
-            for i, a in enumerate(actions, 1):
+            try:
+              for i, a in enumerate(actions, 1):
                 act_name = a.get("action") if isinstance(a, dict) else "invalid"
+                adetail = str(a.get("command") or a.get("path") or a.get("url") or "") if isinstance(a, dict) else ""
+                _set_active_task(act_name, adetail, i, len(actions))
                 try:
                     res = execute_action(a)
                     if not isinstance(res, dict):
@@ -244,13 +295,15 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     print(f"[worker] action '{act_name}' error: {e}\n{traceback.format_exc()}", file=sys.stderr, flush=True)
                     res = {"ok": False, "error": f"{type(e).__name__}: {e}"}
                 results.append({"step": i, "action": act_name, "ok": bool(res.get("ok", False)), "result": res})
-            return self._send(200, {
+              return self._send(200, {
                 "ok": all(item["ok"] for item in results) if results else True,
                 "agentVersion": VERSION,
                 "batchCount": len(actions),
                 "executed": len(results),
                 "results": results,
-            })
+              })
+            finally:
+              _set_active_task("")
         return self._send(404, {"ok": False, "error": "Not Found"})
 
 class ReusableWorkerServer(ThreadingHTTPServer):

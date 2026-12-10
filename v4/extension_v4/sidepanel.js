@@ -1,13 +1,41 @@
 const $ = (id) => document.getElementById(id);
 let monitorsLoaded = false;
 
+let execTimer = null;
 function renderExecState(st) {
   const el = $("execPill");
-  if (!st) { el.className = "pill"; el.textContent = "● 대기"; el.title = ""; return; }
-  if (st.status === "running") { el.className = "pill run"; el.textContent = `⟳ ${st.label || "실행중"}`; el.title = ""; }
-  else if (st.status === "error") { el.className = "pill err"; el.textContent = `✕ ${st.label || "오류"}`; el.title = st.lastError || ""; }
-  else if (st.status === "done") { el.className = "pill ok"; el.textContent = `✓ ${st.label || "완료"}`; el.title = ""; }
-  else { el.className = "pill"; el.textContent = "● 대기"; el.title = ""; }
+  const det = $("execDetail");
+  if (execTimer) { clearInterval(execTimer); execTimer = null; }
+  if (!st) {
+    el.className = "pill"; el.textContent = "● 대기"; el.title = "";
+    if (det) det.style.display = "none";
+    return;
+  }
+  const updateRunText = () => {
+    const sec = st.startedAt ? ` (${((Date.now() - st.startedAt) / 1000).toFixed(1)}s)` : "";
+    el.textContent = `⟳ ${st.label || "실행중"}${sec}`;
+  };
+  if (st.status === "running") {
+    el.className = "pill run";
+    updateRunText();
+    el.title = st.detail || "";
+    execTimer = setInterval(updateRunText, 200);
+  } else if (st.status === "error") {
+    el.className = "pill err"; el.textContent = `✕ ${st.label || "오류"}`; el.title = st.lastError || "";
+  } else if (st.status === "done") {
+    el.className = "pill ok"; el.textContent = `✓ ${st.label || "완료"}`; el.title = st.detail || "";
+  } else {
+    el.className = "pill"; el.textContent = "● 대기"; el.title = "";
+  }
+  if (det) {
+    const line = st.status === "error" ? (st.lastError || st.detail) : st.detail;
+    if (line && (st.status === "running" || st.status === "error")) {
+      det.style.display = "block";
+      det.textContent = `↳ ${line}`;
+    } else {
+      det.style.display = "none";
+    }
+  }
 }
 
 function renderLogs(logs = []) {
@@ -187,4 +215,4 @@ $("btnClear").onclick = () => sendBg({ type: "V4_CLEAR_LOGS" });
 checkBridge();
 loadAiTabs();
 loadMonitors();
-setInterval(checkBridge, 4000);
+setInterval(checkBridge, 2000);
