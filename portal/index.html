@@ -70,7 +70,18 @@
     .md-view pre code { background:none; padding:0; color:#e2e8f0; }
     .md-view blockquote { border-left:3px solid var(--accent); padding-left:10px; color:var(--muted); margin:8px 0; }
     .empty { text-align:center; padding:42px 16px; color:var(--muted); font-size:13px; }
-  </style>
+      .composer { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:12px; display:flex; flex-direction:column; gap:9px; }
+    .composer-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .sel { height:36px; padding:0 10px; border-radius:9px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12.5px; }
+    .ta { width:100%; min-height:92px; padding:10px 12px; border-radius:9px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-family:inherit; font-size:13px; line-height:1.55; resize:vertical; }
+    .ta:focus, .sel:focus { outline:none; border-color:var(--accent); }
+    .item-actions { display:inline-flex; gap:4px; align-items:center; }
+    .mini-btn { width:26px; height:26px; border-radius:6px; border:1px solid var(--border); background:var(--surface2); color:var(--muted); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+    .mini-btn:hover { color:var(--text); border-color:#374151; }
+    .mini-btn.del:hover { color:var(--err); border-color:rgba(248,113,113,.4); }
+    .mini-btn svg { width:13px; height:13px; }
+    .toast-msg { font-size:12px; color:var(--ok); }
+</style>
 </head>
 <body>
   <div id="authGate" class="auth-overlay">
@@ -140,14 +151,37 @@
 
     <section id="panel-memories">
       <div class="toolbar">
-        <input id="memSearch" class="inp" style="flex:1;min-width:180px;" placeholder="기억 검색..." />
+        <input id="memSearch" class="inp" style="flex:1;min-width:180px;" placeholder="기억 검색 (제목·내용·출처)..." />
         <button class="btn active" data-cat="all" type="button" data-tip="전체 기억">전체</button>
         <button class="btn" data-cat="knowledge" type="button" data-tip="핵심 지식 기억">지식</button>
         <button class="btn" data-cat="chat" type="button" data-tip="대화 기록">대화</button>
         <button class="btn" data-cat="manual" type="button" data-tip="매뉴얼 스냅샷">매뉴얼</button>
+        <button id="btnToggleComposer" class="btn primary" type="button" data-tip="새 기억 작성 및 클라우드 저장">+ 기억 저장</button>
+        <button id="btnExportMem" class="btn icon" type="button" data-tip="기억 전체 JSON 백업 다운로드">
+          <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </button>
         <button id="btnRefreshCloud" class="btn icon" type="button" data-tip="클라우드 기억 새로고침">
           <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
         </button>
+      </div>
+      <div id="memComposer" class="composer" style="display:none;">
+        <div class="composer-row">
+          <select id="memCatInput" class="sel" aria-label="카테고리">
+            <option value="knowledge">지식 (knowledge)</option>
+            <option value="chat">대화 (chat)</option>
+            <option value="manual">매뉴얼 (manual)</option>
+          </select>
+          <input id="memSourceInput" class="inp" style="width:130px;height:36px;" value="WebPortal" placeholder="출처 PC/태그" />
+          <input id="memTitleInput" class="inp" style="flex:1;min-width:180px;height:36px;" placeholder="제목 (비워두면 본문 첫 줄 자동 추출)" />
+        </div>
+        <textarea id="memContentInput" class="ta" placeholder="저장할 핵심 지식, 규칙, 메모 또는 대화 요약을 입력하세요... (Ctrl+Enter 즉시 저장)"></textarea>
+        <div class="composer-row" style="justify-content:space-between;">
+          <span id="memSaveStatus" class="toast-msg"></span>
+          <div class="row">
+            <button id="btnCancelMem" class="btn" type="button" style="height:34px;font-size:12.5px;">취소</button>
+            <button id="btnSaveMem" class="btn primary" type="button" style="height:34px;font-size:12.5px;">Firestore에 저장</button>
+          </div>
+        </div>
       </div>
       <div id="memList" class="list"></div>
     </section>
@@ -161,6 +195,8 @@
         <div>
           <div class="toolbar">
             <span id="summaryMeta" class="item-meta" style="flex:1;"></span>
+            <button id="btnNewTopic" class="btn" type="button" style="height:34px;padding:0 10px;font-size:12px;" data-tip="새 주제 요약본 추가">+ 주제</button>
+            <button id="btnEditSummary" class="btn" type="button" style="height:34px;padding:0 10px;font-size:12px;" data-tip="현재 요약본 편집 및 저장">편집</button>
             <button id="btnToggleMdRaw" class="btn" type="button" style="height:34px;padding:0 10px;font-size:12px;" data-tip="렌더 보기 / 원본 마크다운 전환">원본</button>
             <button id="btnCopySummary" class="btn icon" type="button" data-tip="선택된 문서 복사">
               <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
@@ -196,7 +232,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
     import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-    import { getFirestore, collection, query, orderBy, limit, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+    import { getFirestore, collection, query, orderBy, limit, getDocs, doc, getDoc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
     const REPO = "devoursky-dot/devoursky-AI-agent";
     const ALLOWED_EMAIL = "devoursky@gmail.com";
@@ -246,17 +282,113 @@
       return !n ? "0 KB" : (n > 1048576 ? (n / 1048576).toFixed(2) + " MB" : Math.round(n / 1024) + " KB");
     }
 
+    let editingOldHash = null;
+    const memComposer = document.getElementById("memComposer");
+    const memCatInput = document.getElementById("memCatInput");
+    const memSourceInput = document.getElementById("memSourceInput");
+    const memTitleInput = document.getElementById("memTitleInput");
+    const memContentInput = document.getElementById("memContentInput");
+    const memSaveStatus = document.getElementById("memSaveStatus");
+
+    function nowStamp() {
+      const d = new Date();
+      const p = n => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    }
+
+    function openComposer(item = null) {
+      if (!auth.currentUser) { alert("Google 로그인 후 기억을 저장할 수 있습니다."); return; }
+      memComposer.style.display = "flex";
+      memSaveStatus.textContent = "";
+      if (item) {
+        editingOldHash = item.content_hash || item._docId || null;
+        memCatInput.value = ["knowledge", "chat", "manual"].includes(item.category) ? item.category : "knowledge";
+        memSourceInput.value = item.source_pc || "WebPortal";
+        memTitleInput.value = item.title || "";
+        memContentInput.value = item.content || "";
+        document.getElementById("btnSaveMem").textContent = "수정 내용 저장";
+      } else {
+        editingOldHash = null;
+        memCatInput.value = "knowledge";
+        memSourceInput.value = "WebPortal";
+        memTitleInput.value = "";
+        memContentInput.value = "";
+        document.getElementById("btnSaveMem").textContent = "Firestore에 저장";
+      }
+      memContentInput.focus();
+    }
+
+    async function saveMemoryFromForm() {
+      if (!auth.currentUser) { alert("Google 로그인 후 이용할 수 있습니다."); return; }
+      const content = memContentInput.value.trim();
+      if (!content) { memSaveStatus.style.color = "var(--err)"; memSaveStatus.textContent = "본문 내용을 입력하세요."; return; }
+      const category = memCatInput.value || "knowledge";
+      const source_pc = (memSourceInput.value || "WebPortal").trim().slice(0, 60);
+      const rawTitle = memTitleInput.value.trim();
+      const title = (rawTitle || content.split(/?
+/)[0]).slice(0, 200);
+      const created_at = nowStamp();
+      const content_hash = await sha256Hex(`${category}|${title}|${content}`);
+
+      const btnSave = document.getElementById("btnSaveMem");
+      btnSave.disabled = true;
+      memSaveStatus.style.color = "var(--accent)";
+      memSaveStatus.textContent = "저장 중...";
+      try {
+        await setDoc(doc(db, "memories", content_hash), {
+          created_at,
+          source_pc,
+          category,
+          title,
+          content: content.slice(0, 6000),
+          content_hash,
+          synced_at: created_at
+        }, { merge: true });
+        if (editingOldHash && editingOldHash !== content_hash) {
+          await deleteDoc(doc(db, "memories", editingOldHash)).catch(() => {});
+        }
+        editingOldHash = null;
+        memSaveStatus.style.color = "var(--ok)";
+        memSaveStatus.textContent = "저장 완료! 로컬 브릿지 동기화 시 자동 반영됩니다.";
+        await loadCloudData();
+        setTimeout(() => { memComposer.style.display = "none"; memSaveStatus.textContent = ""; }, 900);
+      } catch (err) {
+        memSaveStatus.style.color = "var(--err)";
+        memSaveStatus.textContent = "저장 실패: " + err.message;
+      } finally {
+        btnSave.disabled = false;
+      }
+    }
+
+    document.getElementById("btnToggleComposer").addEventListener("click", () => {
+      if (memComposer.style.display === "none") openComposer(null);
+      else { memComposer.style.display = "none"; editingOldHash = null; }
+    });
+    document.getElementById("btnCancelMem").addEventListener("click", () => { memComposer.style.display = "none"; editingOldHash = null; });
+    document.getElementById("btnSaveMem").addEventListener("click", saveMemoryFromForm);
+    memContentInput.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); saveMemoryFromForm(); } });
+
+    document.getElementById("btnExportMem").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(allMemories, null, 2)], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `devoursky_memories_${new Date().toISOString().slice(0,10)}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
     function renderMemories() {
       const q = document.getElementById("memSearch").value.trim().toLowerCase();
       const items = allMemories.filter(m => {
-        const cat = (m.category || "knowledge").toLowerCase(); if (activeCat !== "all" && !(cat === activeCat || (activeCat === "chat" && cat.startsWith("chat")))) return false;
+        const cat = (m.category || "knowledge").toLowerCase();
+        if (activeCat !== "all" && !(cat === activeCat || (activeCat === "chat" && cat.startsWith("chat")))) return false;
         if (!q) return true;
-        return (m.title + " " + m.content + " " + m.source_pc).toLowerCase().includes(q);
+        return ((m.title || "") + " " + (m.content || "") + " " + (m.source_pc || "")).toLowerCase().includes(q);
       });
       if (!items.length) {
         memList.innerHTML = auth.currentUser
-          ? '<div class="empty">표시할 기억이 없습니다.</div>'
-          : '<div class="empty">Google 로그인 시 클라우드 기억을 열람할 수 있습니다.</div>';
+          ? '<div class="empty">표시할 기억이 없습니다. 상단 [+ 기억 저장] 버튼으로 새 기억을 추가하세요.</div>'
+          : '<div class="empty">Google 로그인 시 클라우드 기억을 열람·저장할 수 있습니다.</div>';
         return;
       }
       memList.innerHTML = items.map((m, i) => `
@@ -267,20 +399,48 @@
               <span class="cat">${esc(m.category || "knowledge")}</span>
               <span>${esc(m.source_pc || "")}</span>
               <span>${esc(m.created_at || "")}</span>
+              <span class="item-actions">
+                <button class="mini-btn" data-act="copy" data-idx="${i}" type="button" title="본문 복사"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                <button class="mini-btn" data-act="edit" data-idx="${i}" type="button" title="기억 수정"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                <button class="mini-btn del" data-act="del" data-idx="${i}" type="button" title="기억 삭제"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+              </span>
             </div>
           </div>
           <div class="item-body">${esc(m.content || "")}</div>
         </div>
       `).join("");
-      memList.querySelectorAll(".item").forEach(el => el.addEventListener("click", () => el.classList.toggle("open")));
+      memList.querySelectorAll(".item").forEach(el => el.addEventListener("click", (e) => {
+        if (e.target.closest("[data-act]")) return;
+        el.classList.toggle("open");
+      }));
+      memList.querySelectorAll("[data-act]").forEach(btn => btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const item = items[Number(btn.dataset.idx)];
+        if (!item) return;
+        const act = btn.dataset.act;
+        if (act === "copy") {
+          await navigator.clipboard.writeText(item.content || "");
+          btn.style.color = "var(--ok)";
+          setTimeout(() => { btn.style.color = ""; }, 1200);
+        } else if (act === "edit") {
+          openComposer(item);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } else if (act === "del") {
+          const docId = item.content_hash || item._docId;
+          if (!docId) { alert("문서 ID가 없어 삭제할 수 없습니다."); return; }
+          if (!confirm(`'${(item.title || "이 기억").slice(0, 40)}' 항목을 클라우드에서 삭제할까요?`)) return;
+          await deleteDoc(doc(db, "memories", docId));
+          await loadCloudData();
+        }
+      }));
     }
 
     async function loadCloudData() {
       if (!auth.currentUser) { renderMemories(); return; }
       try {
-        const q = query(collection(db, "memories"), orderBy("created_at", "desc"), limit(80));
+        const q = query(collection(db, "memories"), orderBy("created_at", "desc"), limit(200));
         const snap = await getDocs(q);
-        allMemories = snap.docs.map(d => d.data());
+        allMemories = snap.docs.map(d => ({ _docId: d.id, ...d.data() }));
         syncMeta.textContent = `${allMemories.length}건`;
         renderMemories();
         const [mSnap, gSnap, tSnap] = await Promise.all([
@@ -312,15 +472,20 @@
         const treeEl = document.getElementById("treeNodes");
         const filterEl = document.getElementById("treeFilter");
         const toggleRawBtn = document.getElementById("btnToggleMdRaw");
+        const editSumBtn = document.getElementById("btnEditSummary");
+        const newTopicBtn = document.getElementById("btnNewTopic");
         let mdRawMode = false;
-        let currentDoc = { id: "GLOBAL_MEMORY_SUMMARY.md", title: "전체 요약본", content: gData.content || "", updated_at: gData.updated_at || "" };
+        let sumEditMode = false;
+        let currentDoc = { id: "GLOBAL_MEMORY_SUMMARY.md", title: "전체 요약본", content: gData.content || "", updated_at: gData.updated_at || "", root: true };
         const renderMdHtml = (src) => {
           const blocks = [];
-          let txt = String(src || "").replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+          let txt = String(src || "").replace(/```([\w-]*)
+([\s\S]*?)```/g, (_, lang, code) => {
             blocks.push(`<pre><code>${esc(code.trimEnd())}</code></pre>`);
             return `@@CODE_${blocks.length - 1}@@`;
           });
-          const lines = txt.split(/\r?\n/).map(line => {
+          const lines = txt.split(/?
+/).map(line => {
             const e = esc(line);
             if (/^###\s+/.test(e)) return `<h3>${e.replace(/^###\s+/, "")}</h3>`;
             if (/^##\s+/.test(e)) return `<h2>${e.replace(/^##\s+/, "")}</h2>`;
@@ -338,6 +503,8 @@
         };
         const showSummaryDoc = (docObj) => {
           currentDoc = docObj;
+          sumEditMode = false;
+          if (editSumBtn) { editSumBtn.textContent = "편집"; editSumBtn.classList.remove("primary"); }
           if (sBox) {
             sBox.dataset.raw = docObj.content || "";
             if (mdRawMode) { sBox.classList.remove("md-view"); sBox.textContent = docObj.content || ""; }
@@ -356,20 +523,71 @@
             <details class="tree-folder" open>
               <summary><span class="chev">▶</span> 📁 Topics <span class="tree-count">${matchedTopics.length}</span></summary>
               <div class="tree-children">
-                ${matchedTopics.map(it => `<button class="tree-node ${currentDoc.id === it.id ? 'active' : ''}" data-tree-id="${esc(it.id)}" type="button" title="${esc(it.id)}">📄 ${esc(it.id.replace(/\.md$/i, ''))}</button>`).join("") || `<span class="item-meta" style="padding:4px 6px;">없음</span>`}
+                ${matchedTopics.map(it => `<button class="tree-node ${currentDoc.id === it.id ? 'active' : ''}" data-tree-id="${esc(it.id)}" type="button">📝 ${esc(it.title || it.id)}</button>`).join("")}
               </div>
             </details>`;
           treeEl.querySelectorAll("[data-tree-id]").forEach(btn => btn.addEventListener("click", () => {
-            const tid = btn.getAttribute("data-tree-id");
-            const picked = allItems.find(x => x.id === tid);
-            if (picked) { showSummaryDoc(picked); renderTree(); }
+            const found = allItems.find(x => x.id === btn.dataset.treeId);
+            if (found) { showSummaryDoc(found); renderTree(); }
           }));
         };
-        if (filterEl && !filterEl.dataset.bound) { filterEl.dataset.bound = "1"; filterEl.addEventListener("input", renderTree); }
-        if (toggleRawBtn && !toggleRawBtn.dataset.bound) {
-          toggleRawBtn.dataset.bound = "1";
-          toggleRawBtn.addEventListener("click", () => { mdRawMode = !mdRawMode; toggleRawBtn.textContent = mdRawMode ? "렌더" : "원본"; showSummaryDoc(currentDoc); });
+        if (toggleRawBtn) {
+          toggleRawBtn.onclick = () => {
+            if (sumEditMode) return;
+            mdRawMode = !mdRawMode;
+            toggleRawBtn.textContent = mdRawMode ? "렌더" : "원본";
+            showSummaryDoc(currentDoc);
+          };
         }
+        if (editSumBtn) {
+          editSumBtn.onclick = async () => {
+            if (!auth.currentUser) return;
+            if (!sumEditMode) {
+              sumEditMode = true;
+              editSumBtn.textContent = "저장";
+              editSumBtn.classList.add("primary");
+              sBox.classList.remove("md-view");
+              sBox.innerHTML = `<textarea id="sumEditorTa" class="ta" style="min-height:360px;font-family:Consolas,monospace;">${esc(currentDoc.content || "")}</textarea>`;
+            } else {
+              const newText = document.getElementById("sumEditorTa")?.value ?? "";
+              const ts = nowStamp();
+              editSumBtn.disabled = true;
+              try {
+                if (currentDoc.root || currentDoc.id === "GLOBAL_MEMORY_SUMMARY.md") {
+                  await setDoc(doc(db, "manuals", "global_summary"), { content: newText, updated_at: ts }, { merge: true });
+                } else {
+                  await setDoc(doc(db, "summary_topics", currentDoc.id), { title: currentDoc.title || currentDoc.id, content: newText, updated_at: ts }, { merge: true });
+                }
+                currentDoc.content = newText;
+                currentDoc.updated_at = ts;
+                showSummaryDoc(currentDoc);
+                renderTree();
+              } catch (err) {
+                alert("요약본 저장 오류: " + err.message);
+              } finally {
+                editSumBtn.disabled = false;
+              }
+            }
+          };
+        }
+        if (newTopicBtn) {
+          newTopicBtn.onclick = async () => {
+            if (!auth.currentUser) return;
+            const name = prompt("새 주제 문서 ID/제목을 입력하세요 (예: school_ai_notes)");
+            if (!name || !name.trim()) return;
+            const cleanId = name.trim().replace(/[^a-zA-Z0-9가-힣_-]/g, "_").slice(0, 60);
+            const ts = nowStamp();
+            const docObj = { id: cleanId, title: name.trim(), content: `# ${name.trim()}
+
+내용을 입력하세요.`, updated_at: ts };
+            await setDoc(doc(db, "summary_topics", cleanId), { title: docObj.title, content: docObj.content, updated_at: ts }, { merge: true });
+            topicDocs.push(docObj);
+            allItems.push(docObj);
+            showSummaryDoc(docObj);
+            renderTree();
+          };
+        }
+        if (filterEl) filterEl.oninput = renderTree;
         showSummaryDoc(allItems[0]);
         renderTree();
       } catch (err) {
