@@ -325,8 +325,7 @@
       const category = memCatInput.value || "knowledge";
       const source_pc = (memSourceInput.value || "WebPortal").trim().slice(0, 60);
       const rawTitle = memTitleInput.value.trim();
-      const title = (rawTitle || content.split(/?
-/)[0]).slice(0, 200);
+      const title = (rawTitle || content.split(/\r?\n/)[0]).slice(0, 200);
       const created_at = nowStamp();
       const content_hash = await sha256Hex(`${category}|${title}|${content}`);
 
@@ -479,13 +478,11 @@
         let currentDoc = { id: "GLOBAL_MEMORY_SUMMARY.md", title: "전체 요약본", content: gData.content || "", updated_at: gData.updated_at || "", root: true };
         const renderMdHtml = (src) => {
           const blocks = [];
-          let txt = String(src || "").replace(/```([\w-]*)
-([\s\S]*?)```/g, (_, lang, code) => {
+          let txt = String(src || "").replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
             blocks.push(`<pre><code>${esc(code.trimEnd())}</code></pre>`);
             return `@@CODE_${blocks.length - 1}@@`;
           });
-          const lines = txt.split(/?
-/).map(line => {
+          const lines = txt.split(/\r?\n/).map(line => {
             const e = esc(line);
             if (/^###\s+/.test(e)) return `<h3>${e.replace(/^###\s+/, "")}</h3>`;
             if (/^##\s+/.test(e)) return `<h2>${e.replace(/^##\s+/, "")}</h2>`;
@@ -577,11 +574,7 @@
             if (!name || !name.trim()) return;
             const cleanId = name.trim().replace(/[^a-zA-Z0-9가-힣_-]/g, "_").slice(0, 60);
             const ts = nowStamp();
-            const docObj = { id: cleanId, title: name.trim(), content: `# ${name.trim()}
-
-내용을 입력하세요.`, updated_at: ts };
-            await setDoc(doc(db, "summary_topics", cleanId), { title: docObj.title, content: docObj.content, updated_at: ts }, { merge: true });
-            topicDocs.push(docObj);
+            const docObj = { id: cleanId, title: name.trim(), content: `# ${name.trim()}\n\n내용을 입력하세요.`, updated_at: ts };
             allItems.push(docObj);
             showSummaryDoc(docObj);
             renderTree();
