@@ -333,3 +333,69 @@ def save_structured_memories(items):
             d.setdefault('op', 'ADD')
             ops.append(d)
     return manage_memories(ops, replace_all=False)
+
+def search_memories(query="", parent_category="", sub_category="", outcome="", limit=10):
+    conn = sqlite3.connect(str(DB_PATH), timeout=20.0)
+    try:
+        _ensure_schema(conn)
+        rows = conn.execute(
+            "SELECT content_hash, parent_category, sub_category, outcome, category, title, content, keywords, updated_at "
+            "FROM memories ORDER BY parent_category, sub_category, id"
+        ).fetchall()
+    finally:
+        conn.close()
+    q_terms = [t.strip().lower() for t in str(query or "").split() if t.strip()]
+    p_f = str(parent_category or "").strip().lower()
+    s_f = str(sub_category or "").strip().lower()
+    o_f = str(outcome or "").strip()
+    scored = []
+    for doc_id, parent, sub, out, cat, title, content, kw_str, upd in rows:
+        p_l = (parent or "").lower()
+        s_l = (sub or "").lower()
+        if p_f and p_f not in p_l:
+            continue
+        if s_f and s_f not in s_l:
+            continue
+        if o_f and out != o_f:
+            continue
+        hay_title = f"{parent} {sub} {title} {kw_str}".lower()
+        hay_body = (content or "").lower()
+        score = 0
+        if not q_terms:
+            score = 1
+        else:
+            for t in q_terms:
+                if t in hay_title:
+                    score += 5
+                elif t in hay_body:
+                    score += 2
+        if score > 0:
+            scored.append((score, {
+                "id": doc_id,
+                "parent_category": parent,
+                "sub_category": sub,
+                "outcome": out,
+                "category": cat,
+                "keywords": _norm_keywords(kw_str),
+                "title": title,
+                "content": content,
+                "updated_at": upd,
+                "score": score
+            }))
+    scored.sort(key=lambda x: (-x[0], x[1]["parent_category"], x[1]["sub_category"]))
+    items = [x[1] for x in scored[:int(limit or 10)]]
+    return {"ok": True, "count": len(items), "items": items}
+
+
+def get_project_brief(project=""):
+    res = search_memories(query=project, limit=12)
+    items = res.get("items") or []
+    lines = [f"# 프로젝트 브리프 조회 결과: {project or '전체'} ({len(items)}건)", ""]
+    for it in items:
+        kws = " ".join(f"#{k}" for k in it["keywords"])
+        lines.append(f"## [{it['parent_category']} ▸ {it['sub_category']}] {it['title']}")
+        lines.append(f"- ID: `{it['id']}` | 결과: {it['outcome']} | 키워드: {kws}")
+        lines.append(it["content"])
+        lines.append("")
+    nl = chr(10)
+    return {"ok": True, "project": project, "count": len(items), "items": items, "brief_markdown": nl.join(lines).strip()}

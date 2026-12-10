@@ -282,6 +282,20 @@ def execute_action(act: dict):
     if kind == "file_exists":
         p = pathlib.Path(str(act.get("path", "")))
         return {"ok": True, "path": str(p), "exists": p.exists(), "isDir": p.is_dir() if p.exists() else False}
+    if kind == "search_memories":
+        import importlib, memory_organizer
+        importlib.reload(memory_organizer)
+        return memory_organizer.search_memories(
+            query=act.get("query", ""),
+            parent_category=act.get("parent_category", ""),
+            sub_category=act.get("sub_category", ""),
+            outcome=act.get("outcome", ""),
+            limit=int(act.get("limit", 10))
+        )
+    if kind == "get_project_brief":
+        import importlib, memory_organizer
+        importlib.reload(memory_organizer)
+        return memory_organizer.get_project_brief(act.get("project", ""))
     if kind == "get_memory_tree":
         import importlib, memory_organizer
         importlib.reload(memory_organizer)
