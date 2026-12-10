@@ -161,7 +161,9 @@
             } else {
               manualText = String(window.GNFL_V4_MEMORY_MANUAL || "");
             }
-            const promptMsg = `${manualText}\n\n[요청] 위 매뉴얼 규약에 따라 지금까지의 대화 내용을 '성공'과 '실패' 항목별로 정리하여 save_structured_memories JSON 명령 블록만 출력해 주세요.`;
+            const treeRes = await chrome.runtime.sendMessage({ type: "V4_FETCH_MEMORY_TREE" }).catch(() => null);
+            const treeMd = (treeRes?.ok && treeRes.markdown) ? `\n\n---\n${treeRes.markdown}\n---` : "";
+            const promptMsg = `${manualText}${treeMd}\n\n[요청] 위 매뉴얼 규약과 현재 기억저장소 트리 목차를 대조하여, 이번 대화에서 재사용 가치가 있는 핵심 지식만 ADD / UPDATE / DELETE / NOOP 연산으로 정리해 manage_memories JSON 코드 블록만 출력해 주세요.`;
             const r = await sendToPrompt(promptMsg, { allowSelfHeal: true });
             safeRespond(r || { ok: false, error: "기억정리 프롬프트 전송 응답 없음" });
           })().catch(e => safeRespond({ ok: false, error: e?.message || String(e) }));

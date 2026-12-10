@@ -282,6 +282,14 @@ def execute_action(act: dict):
     if kind == "file_exists":
         p = pathlib.Path(str(act.get("path", "")))
         return {"ok": True, "path": str(p), "exists": p.exists(), "isDir": p.is_dir() if p.exists() else False}
+    if kind == "get_memory_tree":
+        import importlib, memory_organizer
+        importlib.reload(memory_organizer)
+        return memory_organizer.get_memory_tree()
+    if kind == "manage_memories":
+        import importlib, memory_organizer
+        importlib.reload(memory_organizer)
+        return memory_organizer.manage_memories(act.get("operations") or [], bool(act.get("replaceAll", False)))
     if kind == "save_structured_memories":
         import memory_organizer
         return memory_organizer.save_structured_memories(act.get("items") or [])

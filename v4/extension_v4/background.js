@@ -1277,6 +1277,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const fetched = await fetchRemoteManual(msg.version || AGENT_VERSION);
         return safeRespond(fetched);
       }
+      if (msg.type === "V4_FETCH_MEMORY_TREE") {
+        try {
+          const r = await bridgeFetch("/execute", {
+            method: "POST",
+            body: JSON.stringify({ actions: [{ action: "get_memory_tree" }] })
+          });
+          const first = r?.results?.[0]?.result || r;
+          return safeRespond(first?.ok ? first : { ok: false, error: first?.error || "트리 조회 실패" });
+        } catch (e) {
+          return safeRespond({ ok: false, error: e?.message || String(e) });
+        }
+      }
       if (msg.type === "V4_FETCH_MEMORY_MANUAL") {
         const urls = [
           "https://raw.githubusercontent.com/devoursky-dot/devoursky-AI-agent/main/manuals/memory_organize.md",
@@ -1290,7 +1302,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             clearTimeout(t);
             if (r.ok) {
               const text = (await r.text()).trim();
-              if (text && text.includes("save_structured_memories")) {
+              if (text && (text.includes("manage_memories") || text.includes("save_structured_memories"))) {
                 return safeRespond({ ok: true, text, source: "GitHub" });
               }
             }
