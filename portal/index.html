@@ -253,7 +253,7 @@
       <div id="manualBox" class="manual-box"></div>
     </section>
 
-    <section id="panel-releases" style="display:none;"><div id="release-v5" class="item" style="margin-bottom:12px;border-color:#2563eb;"><div class="item-head"><div><div class="item-title">GNFLHS Web-AI Bridge v5.0.0</div><div class="item-meta">ChatGPT / Gemini 지원, 대화별 작업 격리, CDP·DOM 제어, ZIP 및 스크린샷 전송</div></div><div class="row"><a class="btn primary" href="/downloads/gnflhs-bridge-v5.0.0.zip" download>v5 ZIP 다운로드</a><a class="btn" href="https://github.com/devoursky-dot/devoursky-AI-agent/tree/main/v5" target="_blank" rel="noopener noreferrer">GitHub 소스</a><a class="btn" href="https://github.com/devoursky-dot/devoursky-AI-agent/blob/main/v5/README.md" target="_blank" rel="noopener noreferrer">설치 매뉴얼</a></div></div><div class="item-meta" style="margin-top:8px;">ZIP을 C:\AI-agent에 압축 해제한 후 v5 설치 매뉴얼을 따르세요. 기존 자동 설치 버튼은 이전 버전용으로 유지됩니다.</div><div class="item-meta" style="overflow-wrap:anywhere;margin-top:6px;">SHA-256: 70bb6857987140d43ad3036df46eca404706caabb3a665d906452b81b45c9ead</div></div><div class="item" style="margin-bottom:12px;border-color:#1e3a5f;background:linear-gradient(135deg,#0f172a,#111827);"><div class="item-head"><div><div class="item-title" style="color:#38bdf8;">원클릭 자동 설치 및 최신 배포 패키지</div><div class="item-meta" style="margin-top:4px;">배치파일(.bat)을 더블클릭하면 최신 릴리스 ZIP을 자동 다운로드하여 C:\AI-agent에 설치하고 브릿지 v4를 등록합니다.</div></div><div class="row"><a id="btnQuickZip" class="btn" href="https://github.com/devoursky-dot/devoursky-AI-agent/releases/latest" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>최신 ZIP 다운로드</a><button id="btnQuickBat" class="btn primary" type="button"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>자동 설치 .bat 다운로드</button></div></div></div>
+    <section id="panel-releases" style="display:none;"><div class="item" style="margin-bottom:12px;border-color:#1e3a5f;background:linear-gradient(135deg,#0f172a,#111827);"><div class="item-head"><div><div class="item-title" style="color:#38bdf8;">v5.0.0 설치 및 최신 배포 패키지</div><div class="item-meta" style="margin-top:4px;">배치파일을 실행하면 검증된 v5 패키지를 다운로드하고 Python 의존성 설치 및 Native Host 등록을 진행합니다. 최초 확장 프로그램 로드는 Chrome 또는 Edge에서 직접 완료해야 합니다. 기존 v5 설치는 자동으로 덮어쓰지 않습니다.</div></div><div class="row"><a id="btnQuickZip" class="btn" href="https://github.com/devoursky-dot/devoursky-AI-agent/releases/latest" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>최신 ZIP 다운로드</a><button id="btnQuickBat" class="btn primary" type="button"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>자동 설치 .bat 다운로드</button></div></div></div>
       <div id="releaseList" class="list"></div>
     </section>
   </div>
@@ -266,7 +266,7 @@
     const REPO = "devoursky-dot/devoursky-AI-agent";
     const ALLOWED_EMAIL = "devoursky@gmail.com";
     const ADMIN_HASH = "1a6aef426b05d5caa6f5e247c9dd2f14572263c45162ad30224b1bccd1eb3dcb";
-    const PS_INSTALL = `Write-Host '최신 배포본 조회 중...' -ForegroundColor Cyan; $rel = Invoke-RestMethod 'https://api.github.com/repos/${REPO}/releases/latest' -Headers @{'User-Agent'='devoursky-installer'}; $zip = ($rel.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1).browser_download_url; Write-Host '다운로드 중...' -ForegroundColor Cyan; Invoke-WebRequest -Uri $zip -OutFile "$env:TEMP\\devoursky_ai_agent.zip"; Write-Host 'C:\\AI-agent 압축 해제 중...' -ForegroundColor Cyan; Expand-Archive -Path "$env:TEMP\\devoursky_ai_agent.zip" -DestinationPath 'C:\\' -Force; powershell -ExecutionPolicy Bypass -File 'C:\\AI-agent\\install.ps1'`;
+
 
     const app = initializeApp({
       apiKey: "AIzaSyCpE7yOA8Rpbo2ayElZUyN5bNDgXSLzRLY",
@@ -707,11 +707,13 @@
         if (!res.ok) throw new Error("HTTP " + res.status);
         const releases = await res.json();
         if (!Array.isArray(releases) || !releases.length) { latestBadge.textContent = "-"; return; }
-        const latest = releases[0];
+        const latest = releases.find(r => !r.draft && !r.prerelease);
+        if (!latest) { latestBadge.textContent = "-"; return; }
         const latestZip = (latest.assets || []).find(a => a.name.endsWith(".zip"));
         latestBadge.textContent = latest.tag_name;
         if (latestZip) {
           btnLatestZip.href = latestZip.browser_download_url;
+          document.getElementById("btnQuickZip").href = latestZip.browser_download_url;
           btnLatestZip.setAttribute("data-tip", `${latest.tag_name} ZIP 다운로드 (${fmtBytes(latestZip.size)})`);
           btnLatestZip.style.display = "inline-flex";
         }
@@ -761,40 +763,13 @@
     document.getElementById("btnRefreshSummary")?.addEventListener("click", loadCloudData);
     document.getElementById("btnCopySummary")?.addEventListener("click", async () => { const b = document.getElementById("summaryBox"); await navigator.clipboard.writeText(b?.dataset.raw || b?.textContent || ""); });
     document.getElementById("btnCopyManual").addEventListener("click", async () => { await navigator.clipboard.writeText(manualBox.textContent || ""); });
-    document.getElementById("btnCopyPs").addEventListener("click", (e) => {
-      const psCmd = `$ErrorActionPreference='Stop'; Write-Host '[1/3] 최신 배포본 조회 중...' -ForegroundColor Cyan; $rel = Invoke-RestMethod 'https://api.github.com/repos/${REPO}/releases/latest' -Headers @{'User-Agent'='devoursky-installer'}; $zip = ($rel.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1).browser_download_url; $tmp = Join-Path $env:TEMP 'devoursky_ai_agent.zip'; Write-Host ('[2/3] 다운로드 중: ' + $rel.tag_name) -ForegroundColor Cyan; Invoke-WebRequest -Uri $zip -OutFile $tmp; Write-Host '[3/3] C:\\AI-agent 압축 해제 및 설치 실행...' -ForegroundColor Cyan; Expand-Archive -Path $tmp -DestinationPath 'C:\\' -Force; if (Test-Path 'C:\\AI-agent\\install.ps1') { & 'C:\\AI-agent\\install.ps1' } elseif (Test-Path 'C:\\AI-agent\\v4\\start_v4.ps1') { & 'C:\\AI-agent\\v4\\start_v4.ps1' }`;
-      const bat = [
-        '@echo off',
-        'chcp 65001 >nul',
-        'title GNFLHS Web-AI Bridge 자동 설치',
-        'echo ====================================================',
-        'echo   GNFLHS Web-AI Bridge 최신 버전 자동 설치를 시작합니다.',
-        'echo ====================================================',
-        'echo.',
-        `powershell -NoProfile -ExecutionPolicy Bypass -Command "${psCmd.replace(/"/g, '\\"')}"`,
-        'echo.',
-        'if %errorlevel% neq 0 (',
-        '  echo [오류] 설치 중 문제가 발생했습니다. 위 메시지를 확인해 주세요.',
-        ') else (',
-        '  echo [완료] 설치 및 브릿지 실행이 완료되었습니다.',
-        '  echo Chrome 주소창에 chrome://extensions 입력 후 C:\\AI-agent\\v4\\extension_v4 폴더를 로드하세요.',
-        ')',
-        'echo.',
-        'pause'
-      ].join('\r\n');
-      const blob = new Blob([bat], { type: 'application/x-msdownload;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'GNFLHS-AI-Agent-Install.bat';
+    document.getElementById("btnCopyPs").addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.href = "/downloads/GNFLHS-AI-Agent-Install-v5.0.0.bat";
+      a.download = "GNFLHS-AI-Agent-Install-v5.0.0.bat";
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      const b = e.currentTarget;
-      b.style.color = 'var(--ok)';
-      b.setAttribute('data-tip', 'GNFLHS-AI-Agent-Install.bat 다운로드 완료!');
-      setTimeout(() => { b.style.color = ''; b.setAttribute('data-tip', '자동 설치 배치파일(.bat) 다운로드 (더블클릭 실행)'); }, 2500);
     });
 
     const btnDownloadManual = document.getElementById("btnDownloadManual");

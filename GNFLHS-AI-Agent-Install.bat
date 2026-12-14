@@ -1,50 +1,13 @@
 @echo off
-
-chcp 65001 >nul
-
-title GNFLHS / DevourSky AI Agent 자동 설치 및 업데이트
-
-echo ============================================================
-
-echo   GNFLHS / DevourSky Browser AI Agent 최신 버전 자동 설치
-
-echo ============================================================
-
-echo.
-
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$ErrorActionPreference = 'Stop'; ^
-   $repo = 'devoursky-dot/devoursky-AI-agent'; ^
-   Write-Host '[1/4] GitHub 최신 릴리스 조회 중...' -ForegroundColor Cyan; ^
-   $rel = Invoke-RestMethod ('https://api.github.com/repos/' + $repo + '/releases/latest') -Headers @{'User-Agent'='devoursky-installer'}; ^
-   $asset = $rel.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1; ^
-   if (-not $asset) { throw '최신 릴리스 ZIP 파일을 찾지 못했습니다.' }; ^
-   $zipPath = Join-Path $env:TEMP 'devoursky_ai_agent.zip'; ^
-   Write-Host ('[2/4] 다운로드 중: ' + $asset.name + ' (' + $rel.tag_name + ')') -ForegroundColor Cyan; ^
-   Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath; ^
-   Write-Host '[3/4] C:\AI-agent 경로에 압축 해제 중...' -ForegroundColor Cyan; ^
-   Expand-Archive -Path $zipPath -DestinationPath 'C:' -Force; ^
-   Remove-Item $zipPath -Force -ErrorAction SilentlyContinue; ^
-   Write-Host '[4/4] 브릿지 및 환경 자동 설정 실행 중...' -ForegroundColor Cyan; ^
-   powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\AI-agent\install.ps1'"
-
-if %errorlevel% neq 0 (
-
-    echo.
-
-    echo [오류] 설치 중 문제가 발생했습니다. Python 3 및 인터넷 연결을 확인해 주세요.
-
-    pause
-
-    exit /b 1
-
-)
-
-echo.
-
-echo [완료] 설치 및 브릿지 등록이 완료되었습니다!
-
-echo Chrome에서 chrome://extensions 접속 후 C:\AI-agent4\extension_v4 폴더를 로드하세요.
-
+setlocal
+title GNFLHS Bridge v5.0.0 Installer
+echo GNFLHS Bridge v5.0.0 - verified installation
+echo Requires Python 3.10+ and Chrome or Edge.
+echo Existing v5 installations will not be overwritten.
+powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; $dest='C:\AI-agent\v5'; if(Test-Path -LiteralPath $dest){throw 'Existing v5 installation detected. No files changed. Follow the update manual.'}; $py=Get-Command python -ErrorAction Stop; & $py.Source -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)'; if($LASTEXITCODE -ne 0){throw 'Python 3.10 or newer required'}; $tmp=Join-Path $env:TEMP ('gnfl-v5-'+[guid]::NewGuid().ToString()); New-Item -ItemType Directory -Path $tmp | Out-Null; try { $zip=Join-Path $tmp 'package.zip'; Invoke-WebRequest -Uri 'https://devoursky-ai-agent.web.app/downloads/gnflhs-bridge-v5.0.0.zip' -OutFile $zip -UseBasicParsing; if((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '70bb6857987140d43ad3036df46eca404706caabb3a665d906452b81b45c9ead'){throw 'Package SHA256 mismatch'}; Expand-Archive -LiteralPath $zip -DestinationPath $tmp; $source=Join-Path $tmp 'v5'; $manifest=Get-Content (Join-Path $source 'extension_v5\manifest.json') -Raw | ConvertFrom-Json; if($manifest.version -ne '5.0.0'){throw 'Package version mismatch'}; & $py.Source -m pip install -r (Join-Path $source 'requirements.txt'); if($LASTEXITCODE -ne 0){throw 'Dependency installation failed'}; New-Item -ItemType Directory -Path (Split-Path $dest) -Force | Out-Null; if(Test-Path $dest){throw 'Destination already exists'}; Copy-Item -LiteralPath $source -Destination $dest -Recurse; & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $dest 'start_v5.ps1'); if($LASTEXITCODE -ne 0){throw 'Bridge registration or startup failed; consult README'}; Write-Host 'Bridge v5 startup complete. Load extension_v5 manually in chrome://extensions. Disable simultaneous v4 auto execution.' } finally {Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue}"
+set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" echo Installation did not complete. See the error above.
+echo Extension folder: C:\AI-agent\v5\extension_v5
+echo If necessary, run start_v5.ps1 with the actual extension ID.
 pause
-
+exit /b %RC%

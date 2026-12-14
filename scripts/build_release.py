@@ -1,9 +1,35 @@
-﻿import hashlib, pathlib, zipfile
+import hashlib, pathlib, zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip().lstrip('\ufeff')
 DIST = ROOT / 'dist'
 DIST.mkdir(exist_ok=True)
+
+# V5 uses its independent, checksum-verified package layout.
+# Keep the legacy builder below for older release tags.
+if int(VERSION.split('.')[0]) >= 5:
+    import json, shutil
+    package_name = f'gnflhs-bridge-v{VERSION}.zip'
+    source = ROOT / 'portal' / 'downloads' / package_name
+    expected = source.with_suffix('.zip.sha256').read_text(encoding='utf-8').split()[0].lower()
+    actual = hashlib.sha256(source.read_bytes()).hexdigest()
+    if actual != expected:
+        raise RuntimeError('V5 package checksum mismatch')
+    with zipfile.ZipFile(source) as z:
+        if z.testzip() is not None:
+            raise RuntimeError('Invalid V5 package')
+        names = set(z.namelist())
+        required = {'v5/start_v5.ps1', 'v5/README.md', 'v5/requirements.txt', 'v5/extension_v5/manifest.json', 'v5/bridge/worker.py'}
+        if not required.issubset(names):
+            raise RuntimeError('Incomplete V5 package')
+        manifest = json.loads(z.read('v5/extension_v5/manifest.json').decode('utf-8-sig'))
+        if manifest['version'] != VERSION:
+            raise RuntimeError('Version mismatch')
+    shutil.copyfile(source, DIST / package_name)
+    (DIST / 'SHA256SUMS.txt').write_text(actual + '  ' + package_name + '\n', encoding='utf-8')
+    print('BUILT:', DIST / package_name)
+    print('SHA256:', actual)
+    raise SystemExit(0)
 
 ZIP_NAME = f'GNFLHS-AI-Agent-v{VERSION}.zip'
 ZIP_PATH = DIST / ZIP_NAME
