@@ -126,7 +126,7 @@
         <a id="btnLatestZip" class="btn icon" href="#" data-tip="최신 버전 ZIP 다운로드" style="display:none;">
           <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         </a>
-        <button id="btnCopyPs" class="btn icon" type="button" data-tip="자동 설치 배치파일(.bat) 다운로드 (더블클릭 실행)">
+        <button id="btnCopyPs" class="btn icon" type="button" data-tip="GitHub 설치 파일 열기 (Download raw file)">
           <svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
         </button>
         <a class="btn icon" href="https://github.com/devoursky-dot/devoursky-AI-agent" target="_blank" rel="noopener" data-tip="GitHub 저장소 열기">
@@ -253,7 +253,7 @@
       <div id="manualBox" class="manual-box"></div>
     </section>
 
-    <section id="panel-releases" style="display:none;"><div class="item" style="margin-bottom:12px;border-color:#1e3a5f;background:linear-gradient(135deg,#0f172a,#111827);"><div class="item-head"><div><div class="item-title" style="color:#38bdf8;">v5.0.0 설치 및 최신 배포 패키지</div><div class="item-meta" style="margin-top:4px;">배치파일을 실행하면 검증된 v5 패키지를 다운로드하고 Python 의존성 설치 및 Native Host 등록을 진행합니다. 최초 확장 프로그램 로드는 Chrome 또는 Edge에서 직접 완료해야 합니다. 기존 v5 설치는 자동으로 덮어쓰지 않습니다.</div></div><div class="row"><a id="btnQuickZip" class="btn" href="https://github.com/devoursky-dot/devoursky-AI-agent/releases/latest" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>최신 ZIP 다운로드</a><button id="btnQuickBat" class="btn primary" type="button"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>자동 설치 .bat 다운로드</button></div></div></div>
+    <section id="panel-releases" style="display:none;"><div class="item" style="margin-bottom:12px;border-color:#1e3a5f;background:linear-gradient(135deg,#0f172a,#111827);"><div class="item-head"><div><div class="item-title" style="color:#38bdf8;">v5.0.0 설치 및 최신 배포 패키지</div><div class="item-meta" style="margin-top:4px;">GitHub 설치 파일 페이지에서 Download raw file로 .bat를 저장하세요. 저장한 배치파일을 실행하면 검증된 v5 패키지를 다운로드하고 Python 의존성 설치 및 Native Host 등록을 진행합니다. 최초 확장 프로그램 로드는 Chrome 또는 Edge에서 직접 완료해야 합니다. 기존 v5 설치는 자동으로 덮어쓰지 않습니다.</div></div><div class="row"><a id="btnQuickZip" class="btn" href="https://github.com/devoursky-dot/devoursky-AI-agent/releases/latest" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>최신 ZIP 다운로드</a><button id="btnQuickBat" class="btn primary" type="button"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>자동 설치 파일 (GitHub)</button></div></div></div>
       <div id="releaseList" class="list"></div>
     </section>
   </div>
@@ -764,12 +764,7 @@
     document.getElementById("btnCopySummary")?.addEventListener("click", async () => { const b = document.getElementById("summaryBox"); await navigator.clipboard.writeText(b?.dataset.raw || b?.textContent || ""); });
     document.getElementById("btnCopyManual").addEventListener("click", async () => { await navigator.clipboard.writeText(manualBox.textContent || ""); });
     document.getElementById("btnCopyPs").addEventListener("click", () => {
-      const a = document.createElement("a");
-      a.href = "/downloads/GNFLHS-AI-Agent-Install-v5.0.0.bat";
-      a.download = "GNFLHS-AI-Agent-Install-v5.0.0.bat";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      window.open("https://github.com/devoursky-dot/devoursky-AI-agent/blob/v5.0.0/GNFLHS-AI-Agent-Install.bat", "_blank", "noopener,noreferrer");
     });
 
     const btnDownloadManual = document.getElementById("btnDownloadManual");
