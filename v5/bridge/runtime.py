@@ -38,7 +38,7 @@ def serve(execute_action, active_task, set_task):
                     if not result.get('ok'):
                         break
                 result = {'ok': len(results) == len(actions) and all(r['ok'] for r in results),
-                          'batchId': job['id'], 'agentVersion': '5.0.0', 'batchCount': len(actions),
+                          'batchId': job['id'], 'agentVersion': '5.1.0', 'batchCount': len(actions),
                           'executed': len(results), 'results': results}
                 full = json.dumps(result, ensure_ascii=False).encode('utf-8')
                 def needs_archive(value):
@@ -90,7 +90,7 @@ def serve(execute_action, active_task, set_task):
             owner = self.headers.get('X-GNFL-Owner', '')
             try:
                 if u.path == '/health':
-                    return self.send(200, {'ok': True, 'version': '5.0.0', 'protocol': 1, 'pid': os.getpid(),
+                    return self.send(200, {'ok': True, 'version': '5.1.0', 'protocol': 1, 'pid': os.getpid(),
                                            'pendingJobs': jobs.pending(), 'activeTask': active_task()})
                 if u.path == '/capture-pending':
                     return self.send(200, {'ok': True, 'hasCapture': bool(execute_action({'action': 'poll_capture'}).get('hasCapture'))})
@@ -138,5 +138,5 @@ def serve(execute_action, active_task, set_task):
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     server.daemon_threads = True
     threading.Thread(target=runner, daemon=True).start()
-    print(json.dumps({'ready': True, 'port': server.server_address[1], 'version': '5.0.0', 'pid': os.getpid()}), flush=True)
+    print(json.dumps({'ready': True, 'port': server.server_address[1], 'version': '5.1.0', 'pid': os.getpid()}), flush=True)
     server.serve_forever()

@@ -184,7 +184,7 @@ export class Coordinator {
       journal.attachments.push(meta);
     }
     const result = { ok: journal.results.length === actions.length && journal.results.every(r => r.ok), batchId: msg.batchId,
-      agentVersion: '5.0.0', batchCount: actions.length, executed: journal.results.length, results: journal.results, attachments: journal.attachments, context: ctx };
+      agentVersion: '5.1.0', batchCount: actions.length, executed: journal.results.length, results: journal.results, attachments: journal.attachments, context: ctx };
     journal.complete = true; journal.result = result; await persist();
     await this.save(ctx, { lastResult: result, delivery: 'pending' });
     await this.api.state(result.ok ? 'done' : 'error', `탭 ${ctx.tabId} · ${result.ok ? '실행 완료' : '실행 중단'}`);

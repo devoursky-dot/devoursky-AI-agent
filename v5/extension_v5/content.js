@@ -755,22 +755,16 @@
 
   async function waitForPreviewIncrease(composer, beforeCount, timeoutMs = 5000, expectedFileName = "") {
     const deadline = Date.now() + timeoutMs;
-    let sawSpinner = false;
+
     while (Date.now() < deadline) {
       const curComposer = findComposer() || composer;
       if (countAttachmentPreviews(curComposer, expectedFileName) > beforeCount) {
         return true;
       }
-      if (hasUploadSpinner(curComposer)) {
-        sawSpinner = true;
-      } else if (sawSpinner) {
-        // 업로드 스피너가 나타났다가 종료되면 첨부 완료로 재확인
-        await sleep(200);
-        return countAttachmentPreviews(findComposer() || curComposer, expectedFileName) > beforeCount || true;
-      }
+
       await sleep(120);
     }
-    return sawSpinner;
+    return false;
   }
 
   function attachViaFileInput(composer, file) {
@@ -805,7 +799,7 @@
     return true;
   }
 
-  async function attachFileToComposer(composer, file) {
+  async function attachFileToComposer(composer,file,ctx){
     const provider = getProvider();
     const fileName = String(file?.name || "");
     const beforePreviews = countAttachmentPreviews(composer, fileName);
@@ -818,17 +812,13 @@
     let attachedVia = "";
     let previewDetected = false;
     for (const strat of strategies) {
+      assertConversation(ctx);
+      composer=findComposer()||composer;
       const triggered = strat.fn();
       if (!triggered) continue;
       attachedVia = strat.name;
       previewDetected = await waitForPreviewIncrease(composer, beforePreviews, 8000, fileName);
-      if (!previewDetected) {
-        const postComposer = findComposer() || composer;
-        if (countAttachmentPreviews(postComposer, fileName) > beforePreviews || hasUploadSpinner(postComposer)) {
-          previewDetected = true;
-        }
-      }
-      if (previewDetected) break;
+      if(previewDetected || hasUploadSpinner(findComposer()||composer)) break;
     }
     if (!attachedVia && !previewDetected) {
       return { ok: false, attachedVia: "", previewDetected: false, error: "이미지 첨부 경로(file input / paste)를 찾지 못했습니다." };
@@ -1122,18 +1112,22 @@
   function userMessageContains(text) {
     const needle = normalizeSpace(text);
     if (!needle) return false;
+    // ChatGPT Work mode uses user bubbles without data-message-author-role.
+    // Only match a complete result marker at the beginning of a user message.
+    if (needle.startsWith('[GNFL v5 result ') && needle.endsWith(']') && /^(chatgpt[.]com|chat[.]openai[.]com)$/.test(location.hostname)) {
+      const nodes = document.querySelectorAll('.bg-user-message .whitespace-pre-wrap, [data-message-author-role="user"]');
+      for (const node of Array.from(nodes).reverse()) {
+        if (node.closest('form, textarea, [contenteditable="true"], pre, code, #gnfl-v5-live-hud')) continue;
+        const value = normalizeSpace(node.textContent || node.innerText || '');
+        if (value === needle || value.startsWith(needle + ' ')) return true;
+      }
+      return false;
+    }
     const nodes = getUserMessageNodes();
     if (nodes.slice(-6).some(n => normalizeSpace(n.innerText || n.textContent || '').includes(needle))) {
       return true;
     }
-    const main = document.querySelector?.('main, chat-window, [role="main"]');
-    if (main && typeof main.cloneNode === "function") {
-      const clone = main.cloneNode(true);
-      clone.querySelectorAll?.('form, #prompt-textarea, rich-textarea, [contenteditable="true"], #gnfl-v5-live-hud').forEach(e => e.remove());
-      if (normalizeSpace(clone.innerText || clone.textContent || '').includes(needle)) {
-        return true;
-      }
-    }
+
     return false;
   }
   async function deliverResult(result, manualRetry = false) {
@@ -1146,6 +1140,31 @@
       await chrome.runtime.sendMessage({ type: 'V5_DELIVERY_STATE', conversationKey: key,
         delivery: outcome?.ok ? 'sent' : outcome?.uncertain ? 'uncertain' : 'pending', release: true }).catch(() => {});
     }
+  }
+  function deliveryReadiness(ctx,marker,attachments) {
+    assertConversation(ctx);
+    const c=findComposer();
+    const state={ready:false,reason:'',expected:attachments.length,previews:0,named:0,images:0};
+    if(!c || !c.isConnected) return {...state,reason:'composer_missing'};
+    if(!getComposerText(c).includes(marker)) return {...state,reason:'result_marker_missing'};
+    if(isStreaming()) return {...state,reason:'assistant_streaming'};
+    if(hasUploadSpinner(c)) return {...state,reason:'upload_in_progress'};
+    const scope=getComposerScope(c);
+    state.previews=countAttachmentPreviews(c);
+    const docs=attachments.filter(a=>!String(a.mime||'').startsWith('image/') && !String(a.dataUrl||'').startsWith('data:image/'));
+    const images=attachments.length-docs.length;
+    state.named=docs.filter(a=>a.fileName&&countFileNameChips(scope,c,a.fileName)>0).length;
+    const imgNodes=Array.from(scope.querySelectorAll('img[src^="blob:"],img[src^="data:image"],img[src*="oaiusercontent"],img[alt*="preview"],img[alt*="Uploaded"],[style*="background-image"][style*="blob:"]'));
+    state.images=imgNodes.filter(el=>isVisible(el)&&isOutsideComposerAndHistory(el,c)).length;
+    const namedAndImages=state.named===docs.length && state.images>=images && new Set(docs.map(a=>a.fileName)).size===docs.length;
+    if(attachments.length && !namedAndImages && state.previews<attachments.length) return {...state,reason:'attachment_evidence_missing'};
+    const button=findSendButton(c);
+    if(!button) return {...state,reason:'send_button_missing'};
+    if(!button.isConnected) return {...state,reason:'send_button_replaced'};
+    if(isButtonDisabled(button)) return {...state,reason:'send_button_disabled'};
+    if(!isVisible(button)||isBlockedButton(button)) return {...state,reason:'send_button_blocked'};
+    if(!scope.contains(button)) return {...state,reason:'button_outside_composer'};
+    return {...state,ready:true,reason:'ready',button};
   }
   async function deliverResultInner(result, manualRetry = false) {
     const ctx = result.context;
@@ -1163,6 +1182,7 @@
     if (countAttachmentPreviews(composer) > 0 && !existing.includes(marker)) return { ok: false, error: '기존 첨부파일이 있습니다. 입력창을 정리한 뒤 재전송하세요.' };
     const lockKey = `__GNFL_V5_DELIVERY:${ctx.owner}:${result.batchId}`;
     const delivery = sessionStorage.getItem(lockKey);
+    if(delivery==='sent') return {ok:true,alreadySent:true};
     if (delivery === 'sending' && !manualRetry) return { ok: false, uncertain: true, error: '이전 전송 상태가 불확실합니다. 대화를 확인한 뒤 수동 재전송하세요.' };
     const attachments = result.attachments || []; try { sessionStorage.setItem("__GNFL_DELIVERY_TRACE", JSON.stringify({ step: "start", ts: Date.now(), attLen: attachments.length, previews: countAttachmentPreviews(composer) })); } catch {}
     const clean = { ...result }; delete clean.attachments; delete clean.context;
@@ -1174,109 +1194,79 @@
       const attached = new Set(JSON.parse(sessionStorage.getItem(lockKey + ':files') || '[]'));
       for (const [index, item] of attachments.entries()) {
         const id = item.artifactId || `${result.batchId}:${index}`;
-        if (attached.has(id) && countAttachmentPreviews(composer) > 0) continue;
-        let att = null;
-        if (item.artifactId && isContextValid()) {
-          try {
-            const cdpRes = await chrome.runtime.sendMessage({ type: 'V5_CDP_ATTACH_FILE', artifactId: item.artifactId, mime: item.mime || '' });
-            if (cdpRes?.ok) {
-              const prevOk = await waitForPreviewIncrease(findComposer() || composer, countAttachmentPreviews(findComposer() || composer), 2500, item.fileName || '');
-              if (prevOk) att = { ok: true, previewDetected: true, via: 'cdp-setFileInputFiles' };
-            }
-          } catch {}
-        }
-        if (!att) {
-          const file = await artifactFile(item, ctx);
-          assertConversation(ctx);
-          att = await attachFileToComposer(findComposer() || composer, file);
-        }
+        assertConversation(ctx);
+        const current=findComposer()||composer;
+        if(attached.has(id) && countAttachmentPreviews(current)>0 && item.fileName && countFileNameChips(getComposerScope(current),current,item.fileName)>0) continue;
+        if(attached.has(id) && countAttachmentPreviews(current)>0) throw Error('Existing attachment identity uncertain. Clear attachments before retry.');
+        const file=await artifactFile(item,ctx);
+        assertConversation(ctx);
+        const att=await attachFileToComposer(findComposer()||composer,file,ctx);
         if (!att.ok || !att.previewDetected) throw new Error(att.error || '첨부파일 미리보기를 확인하지 못했습니다. 자동 전송을 보류했습니다.');
         attached.add(id); sessionStorage.setItem(lockKey + ':files', JSON.stringify([...attached]));
       }
       assertConversation(ctx);
       composer = findComposer() || composer;
-      const deadline = Date.now() + 5000;
-      while (hasUploadSpinner(composer) && Date.now() < deadline) { await sleep(250); assertConversation(ctx); }
-      if (hasUploadSpinner(composer)) throw new Error('업로드가 완료되지 않았습니다. 결과를 보관했습니다.');
-      if (!getComposerText(composer).includes(marker)) throw new Error('전송 전 입력창 검증 실패');
-      const button = await waitForSendButton(3000);
-      const startedFromNewChat = isNewChatPath(new URL(location.href).pathname);
-      const prevLen = getComposerText(findComposer() || composer).length;
-      const beforeUserCount = getUserMessageNodes().length;
-      const beforeAssistantCount = getAssistantMessageCount();
-      sessionStorage.setItem(lockKey, 'sending'); await mark('uncertain');
-      const dispatchEnterSubmit = (targetEl) => {
-        if (!targetEl) return;
-        try { targetEl.focus(); } catch {}
-        for (const kType of ['keydown', 'keypress', 'keyup']) {
-          try {
-            targetEl.dispatchEvent(new KeyboardEvent(kType, {
-              key: 'Enter', code: 'Enter', keyCode: 13, which: 13,
-              bubbles: true, cancelable: true, composed: true, view: window
-            }));
-          } catch {}
-        }
+      const startedFromNewChat=isNewChatPath(new URL(location.href).pathname);
+      const trace=(phase,state={})=>{
+        const {button,...safe}=state;
+        const info={phase,ts:Date.now(),batchId:result.batchId,...safe};
+        try{sessionStorage.setItem('__GNFL_DELIVERY_TRACE',JSON.stringify(info));}catch{}
+        logBg(phase==='blocked'?'error':'info','DELIVERY '+JSON.stringify(info));
       };
-      const triggerTrustedSubmit = async (btnEl, compEl) => {
-        let x = 0, y = 0;
-        if (btnEl && typeof btnEl.getBoundingClientRect === 'function') {
-          const r = btnEl.getBoundingClientRect();
-          if (r.width > 0 && r.height > 0) { x = Math.round(r.left + r.width / 2); y = Math.round(r.top + r.height / 2); }
+      const readyDeadline=Date.now()+30000;
+      let stableSince=0,previousButton=null,previousReason='',lastState=null,submitted=false;
+      while(Date.now()<readyDeadline){
+        assertConversation(ctx);
+        if(userMessageContains(marker)){
+          trace('observed_before_auto_click');
+          sessionStorage.setItem(lockKey,'sent');await mark('sent');return {ok:true,alreadySent:true};
         }
-        const activeComp = findComposer() || compEl; if (activeComp) { try { activeComp.focus(); activeComp.click?.(); } catch {} }
-        const res = await chrome.runtime.sendMessage({ type: 'V5_TRUSTED_SUBMIT', x, y }).catch(e => ({ ok: false, error: String(e?.message || e) }));
-        try { sessionStorage.setItem('__GNFL_LAST_TRUSTED_DEBUG', JSON.stringify({ ts: Date.now(), x, y, res })); } catch {}
-        return res;
-      };
-      if (button) {
-        for (const evType of ['pointerdown', 'mousedown', 'mouseup', 'click']) {
-          try { button.dispatchEvent(new MouseEvent(evType, { bubbles: true, cancelable: true, view: window })); } catch {}
+        const state=deliveryReadiness(ctx,marker,attachments);
+        lastState=state;
+        if(state.reason!==previousReason){trace('checking',state);previousReason=state.reason;}
+        if(!state.ready){
+          stableSince=0;previousButton=null;
+          if(state.reason==='result_marker_missing')break;
+          await sleep(200);continue;
         }
-        try { button.click(); } catch {}
-        if (attachments.length > 0 || countAttachmentPreviews(findComposer() || composer) > 0) {
-          await sleep(getProvider() === 'gemini' ? 650 : 250);
-          const postClickComp = findComposer() || composer;
-          const stillHasDraft = postClickComp && (getComposerText(postClickComp).includes(marker) || countAttachmentPreviews(postClickComp) > 0);
-          if (stillHasDraft && !userMessageContains(marker) && !isStreaming()) {
-            await triggerTrustedSubmit(findSendButton(postClickComp) || button, postClickComp);
-          }
+        if(previousButton!==state.button){previousButton=state.button;stableSince=Date.now();}
+        if(Date.now()-stableSince<500){await sleep(125);continue;}
+        await mark('uncertain');
+        const fresh=deliveryReadiness(ctx,marker,attachments);
+        lastState=fresh;
+        if(!fresh.ready||fresh.button!==previousButton){
+          await mark('pending');stableSince=0;previousButton=null;await sleep(150);continue;
         }
-      } else {
-        dispatchEnterSubmit(findComposer() || composer);
-        await triggerTrustedSubmit(null, findComposer() || composer);
+        if(userMessageContains(marker)){
+          trace('observed_before_auto_click');
+          sessionStorage.setItem(lockKey,'sent');await mark('sent');return {ok:true,alreadySent:true};
+        }
+        sessionStorage.setItem(lockKey,'sending');
+        trace('auto_click_started',fresh);
+        fresh.button.click();
+        submitted=true;
+        trace('auto_click_dispatched',fresh);
+        break;
       }
-      let enterFallbackSent = !button;
-      const sentStart = Date.now();
-      const until = sentStart + 5000;
-      let clearedTicks = 0;
-      while (Date.now() < until) {
-        if (!enterFallbackSent && (Date.now() - sentStart) >= 1000 && !userMessageContains(marker) && !isStreaming()) {
-          const cNow = findComposer() || composer;
-          if (cNow && getComposerText(cNow).includes(marker)) {
-            enterFallbackSent = true;
-            dispatchEnterSubmit(cNow);
-            const btnRetry = findSendButton(cNow);
-            if (btnRetry) { try { btnRetry.click(); } catch {} }
-          }
-        }
-        if (!startedFromNewChat) assertConversation(ctx);
-        if (userMessageContains(marker)) { sessionStorage.setItem(lockKey, 'sent'); await mark('sent'); return { ok: true }; }
-        const curComposer = findComposer() || composer;
-        const curLen = curComposer ? getComposerText(curComposer).length : 0;
-        const cleared = curLen === 0 && countAttachmentPreviews(curComposer) === 0;
-        if (cleared && prevLen > 0) {
-          clearedTicks++;
-          if (isStreaming() || getUserMessageNodes().length > beforeUserCount || getAssistantMessageCount() > beforeAssistantCount
-              || (startedFromNewChat && conversationKey() !== ctx.conversationKey) || clearedTicks >= 5) {
-            sessionStorage.setItem(lockKey, 'sent'); await mark('sent'); return { ok: true };
-          }
-        } else {
-          clearedTicks = 0;
-        }
+      if(!submitted){
+        sessionStorage.setItem(lockKey,'pending');
+        trace('blocked',lastState||{});
+        throw Error('Delivery blocked: '+(lastState?.reason||'unstable_button')+' previews='+(lastState?.previews||0)+' named='+(lastState?.named||0)+' images='+(lastState?.images||0)+' expected='+attachments.length);
+      }
+      const until=Date.now()+12000;
+      while(Date.now()<until){
+        if(!startedFromNewChat) assertConversation(ctx);
+        if (userMessageContains(marker)) { trace('auto_click_message_observed'); sessionStorage.setItem(lockKey, 'sent'); await mark('sent'); return { ok: true }; }
+
         await sleep(250);
       }
+      trace('auto_click_unconfirmed');
       return { ok: false, uncertain: true, error: '전송 확인 시간 초과. 실제 대화를 확인한 뒤 필요할 때만 수동 재전송하세요.' };
-    } catch (e) { const errMsg = String(e?.message || e || '전송 오류'); try { const cErr = findComposer() || composer; if (cErr) { const fallbackText = `${marker} [전송 오류 자동 보고 - 5초 초과/실패] ${errMsg}`; setComposerText(cErr, fallbackText); await sleep(200); const btnErr = findSendButton(cErr); if (btnErr) { try { btnErr.click(); } catch {} await triggerTrustedSubmit(btnErr, cErr); } else { dispatchEnterSubmit(cErr); await triggerTrustedSubmit(null, cErr); } } } catch {} sessionStorage.setItem(lockKey, 'pending'); await mark('pending'); return { ok: false, uncertain: false, error: errMsg, fallbackSent: true }; }
+    } catch(e) {
+      const uncertain=sessionStorage.getItem(lockKey)==='sending';
+      await mark(uncertain?'uncertain':'pending');
+      return {ok:false,uncertain,error:String(e.message||e)};
+    }
   }
   async function executeFoundPayload(found, hash, forceRepeat = false) {
     if (isRunning || isAttaching) return { ok: false, error: '이 탭의 이전 작업이 진행 중입니다.' };

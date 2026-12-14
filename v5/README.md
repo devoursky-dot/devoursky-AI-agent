@@ -1,9 +1,17 @@
-﻿# GNFLHS Web-AI Bridge v5.0.0
+﻿# GNFLHS Web-AI Bridge v5.1.0
 
 v4와 별도 폴더·포트·Native Host·저장 키로 동작하는 Windows용 업데이트입니다.
 Gemini, ChatGPT, Claude의 탭마다 명령과 결과를 구분하며, ZIP 파일은 체크섬을 확인하고 전송합니다.
 
-## 설치와 시작
+## Windows 빠른 설치
+
+전체 ZIP을 풀고 v5 폴더의 INSTALL_GNFLHS_v5.bat를 실행합니다. Python 3.10 이상이 필요합니다. Chrome 또는 Edge에서 extension_v5를 압축해제된 확장 프로그램으로 등록하고 실제 ID를 입력합니다. 확장 프로그램은 AI 응답에 따라 로컬 명령을 실행할 수 있으므로 신뢰하는 대화에서만 사용하세요.
+
+기존 v5 사용자는 작업을 마친 후 기존 확장 프로그램을 끄고 기존 브릿지를 종료하세요. 새 폴더에서 설치하고 두 버전을 동시에 실행하지 마세요. 이전 PC의 data 폴더와 호스트 등록 파일은 복사하지 마세요.
+
+5.1.0은 이미지와 문서 동시 첨부, 전송 버튼 교체 대기 및 ChatGPT Work 사용자 메시지 확인을 개선합니다.
+
+## 수동 설치와 시작
 
 1. Python 3.10 이상과 Chrome/Edge 120 이상을 사용합니다. 개발·검증 환경은 Python 3.12입니다.
 2. PowerShell에서 의존성을 설치합니다.

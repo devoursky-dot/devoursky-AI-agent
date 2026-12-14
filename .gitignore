@@ -27,3 +27,13 @@ AGENT_MANUAL.md
 *.sqlite-shm
 
 .env
+
+# Per-machine v5 registration and session files
+v5/bridge/doctor_host.cmd
+v5/bridge/doctor_host.json
+v5/bridge/data/
+v5/bridge/*.pid
+v5/bridge/*.log
+v5/bridge/bridge_v5_state.json
+v5/patch-backups/
+__pycache__/

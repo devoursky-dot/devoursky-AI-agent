@@ -72,7 +72,7 @@ function contentHarness() {
     location:{href:'https://chatgpt.com/c/test',hostname:'chatgpt.com'},
     document:{body:null,querySelectorAll:()=>[],querySelector:()=>null},
     window:{},sessionStorage:{getItem:()=>null,setItem:()=>{}},
-    chrome:{runtime:{id:'test',getManifest:()=>({version:'5.0.0'}),onMessage:{addListener:f=>listener=f},sendMessage:async()=>({ok:true})},
+    chrome:{runtime:{id:'test',getManifest:()=>({version:'5.1.0'}),onMessage:{addListener:f=>listener=f},sendMessage:async()=>({ok:true})},
       storage:{local:{get:(_k,cb)=>{if(cb)cb({});return Promise.resolve({});},set:async()=>{}},onChanged:{addListener:()=>{}}}},
     setTimeout:()=>0,clearTimeout:()=>{},setInterval:()=>0,clearInterval:()=>{},MutationObserver:class{observe(){}},getComputedStyle:()=>({}),requestAnimationFrame:()=>{}};
   // Export pure helpers from the real closure for regression tests without an AI account.
@@ -128,7 +128,7 @@ test('background module boots, pairs privately and routes scoped execution',asyn
   globalThis.fetch=async(_url,opts)=>{
     const body=opts.body ? JSON.parse(opts.body):null;
     if(body?.actions)return new Response(JSON.stringify({ok:true,state:'succeeded',result:{ok:true,results:[{result:{ok:true,artifactId:'a'.repeat(32),bytes:1,fileName:'a.zip',mime:'application/zip',sha256:'b'.repeat(64),metadata:{valid:true}}}]}}),{status:200});
-    return new Response(JSON.stringify({ok:true,service:'gnflhs-bridge-v5',version:'5.0.0',supervisorPort:19074}),{status:200});
+    return new Response(JSON.stringify({ok:true,service:'gnflhs-bridge-v5',version:'5.1.0',supervisorPort:19074}),{status:200});
   };
   try{
     await import('../extension_v5/background.js');await new Promise(r=>setTimeout(r,20));
@@ -175,9 +175,9 @@ test('v5 result header prevents false hallucination and recognizes multi-account
   assert.equal(api.isNewChatPath('/gem/abc123'),true);
   assert.equal(api.isNewChatPath('/g/g-123/project'),true);
   assert.equal(api.isNewChatPath('/c/existing-chat'),false);
-  box.document.querySelectorAll=sel=>sel.includes('user')?[{isConnected:true,innerText:'[GNFL v5 result exec_1] [Browser Agent v5.0.0 실행 결과] {"ok":true}',getBoundingClientRect:()=>({width:10,height:10})}]:[];
+  box.document.querySelectorAll=sel=>sel.includes('user')?[{isConnected:true,innerText:'[GNFL v5 result exec_1] [Browser Agent v5.1.0 실행 결과] {"ok":true}',getBoundingClientRect:()=>({width:10,height:10})}]:[];
   assert.equal(api.detectHallucination('파일을 수정했고 스크립트를 실행했습니다.',[]),null);
-  assert.equal(api.detectHallucination('[Browser Agent v5.0.0 실행 결과] {"ok":true}',[]),'실행 결과 블록 날조');
+  assert.equal(api.detectHallucination('[Browser Agent v5.1.0 실행 결과] {"ok":true}',[]),'실행 결과 블록 날조');
 });
 
 test('sendToPrompt confirms delivery when composer clears even if user bubble selector misses collapsed prompt',async()=>{
@@ -195,7 +195,7 @@ test('sendToPrompt confirms delivery when composer clears even if user bubble se
     if(sel.includes('Stop streaming')) return streaming?[stopBtn]:[];
     return [];
   };
-  const res=await api.sendToPrompt('[GNFLHS Bridge v5.0.0 실행 프로토콜]\n테스트 매뉴얼 본문');
+  const res=await api.sendToPrompt('[GNFLHS Bridge v5.1.0 실행 프로토콜]\n테스트 매뉴얼 본문');
   assert.equal(res.ok,true);
   assert.match(res.via,/confirmed-/);
 });

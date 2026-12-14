@@ -2,7 +2,7 @@ import { Coordinator, isAiUrl, conversationKey, digest } from "./jobs.js";
 const DEFAULT_PORT = 19074;
 const SERVICE_ID = "gnflhs-bridge-v5";
 const DOCTOR_HOST = "com.gnflhs.bridge_v5_doctor";
-const AGENT_VERSION = "5.0.0";
+const AGENT_VERSION = "5.1.0";
 const AI_HOSTS = ["gemini.google.com", "chatgpt.com", "chat.openai.com", "claude.ai"];
 const BROWSER_ACTIONS = new Set([
   "list_tabs", "open_tab", "switch_tab", "close_tab", "navigate",
@@ -87,7 +87,7 @@ function updateActionBadge(status, label = "") {
     }
     chrome.action.setBadgeText({ text }).catch(() => {});
     chrome.action.setBadgeBackgroundColor({ color }).catch(() => {});
-    chrome.action.setTitle({ title: `GNFLHS Bridge v5.0.0 - ${label || status}` }).catch(() => {});
+    chrome.action.setTitle({ title: `GNFLHS Bridge v5.1.0 - ${label || status}` }).catch(() => {});
   } catch {}
 }
 

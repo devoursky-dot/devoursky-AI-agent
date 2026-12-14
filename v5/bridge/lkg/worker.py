@@ -1,7 +1,7 @@
 import base64, io, json, os, pathlib, subprocess, sys, tempfile, threading, time, traceback, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "5.0.0"
+VERSION = "5.1.0"
 from protocol import BASE as BASE_DIR, Artifacts, atomic_write, validate_zip, walk_artifacts, MAX_ARTIFACT, MAX_EXPANDED, MAX_FILES
 ARTIFACTS = Artifacts()
 CAPTURE_LOCK = threading.Lock()

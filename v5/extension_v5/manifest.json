@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GNFLHS Web-AI Bridge v5",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "탭·대화별 작업 격리, 영속 작업 ID, 검증된 ZIP 및 결과 전송",
   "permissions": [
     "storage",
