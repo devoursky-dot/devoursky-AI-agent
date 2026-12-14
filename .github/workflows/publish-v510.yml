@@ -1,0 +1,25 @@
+name: Publish verified v5.1.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-v510.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.event.before == '026b4f37bea5a02e6931948301a7b5f09c6a54e5'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 026b4f37bea5a02e6931948301a7b5f09c6a54e5
+          persist-credentials: false
+      - run: |
+          python3 scripts/build_release.py
+          echo '8fb2f3b4f9eaed2c90632b7c2234beb1ab2ddfe8431de0efc7728704a326792e  dist/gnflhs-bridge-v5.1.0.zip' | sha256sum -c -
+          echo '34f985e0bd518fdd656396867359311a77280f293e65693f397d4d73bebbd6e2  GNFLHS-AI-Agent-Install.bat' | sha256sum -c -
+          sha256sum GNFLHS-AI-Agent-Install.bat >> dist/SHA256SUMS.txt
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v5.1.0 --target 026b4f37bea5a02e6931948301a7b5f09c6a54e5 --title 'GNFLHS Bridge v5.1.0' --notes 'Windows · Python 3.10 이상. 이미지와 ZIP 동시 전송 및 ChatGPT Work 전송 확인을 개선했습니다. BAT 자동 설치 또는 전체 ZIP 설치 중 하나를 선택하세요.' dist/gnflhs-bridge-v5.1.0.zip GNFLHS-AI-Agent-Install.bat dist/SHA256SUMS.txt
