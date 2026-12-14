@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "GNFLHS Web-AI Bridge v5",
+  "version": "5.0.0",
+  "description": "탭·대화별 작업 격리, 영속 작업 ID, 검증된 ZIP 및 결과 전송",
+  "permissions": [
+    "storage",
+    "tabs",
+    "activeTab",
+    "scripting",
+    "debugger",
+    "sidePanel",
+    "alarms",
+    "nativeMessaging",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "GNFLHS Bridge v5 사이드패널"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://gemini.google.com/*",
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://claude.ai/*"
+      ],
+      "js": [
+        "manual.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "minimum_chrome_version": "120"
+}

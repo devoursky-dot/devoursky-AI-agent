@@ -1,0 +1,13 @@
+{
+    "actions":  [
+                    {
+                        "path":  "C:\\AI-agent\\v5\\tests\\zip_command_test",
+                        "action":  "list_dir"
+                    },
+                    {
+                        "path":  "C:\\AI-agent\\v5\\tests\\zip_command_test\\commands.json",
+                        "action":  "file_exists"
+                    }
+                ],
+    "schema":  "gnfl.commands/1"
+}

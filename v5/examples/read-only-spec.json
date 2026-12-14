@@ -1,0 +1,6 @@
+﻿{
+  "actions": [
+    { "action": "file_exists", "path": "C:\\AI-agent\\v5\\README.md" },
+    { "action": "list_dir", "path": "C:\\AI-agent\\v5" }
+  ]
+}
