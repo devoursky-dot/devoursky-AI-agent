@@ -1,7 +1,7 @@
 import base64, io, json, os, pathlib, subprocess, sys, tempfile, threading, time, traceback, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "5.1.0"
+VERSION = "5.2.0"
 from protocol import BASE as BASE_DIR, Artifacts, atomic_write, validate_zip, walk_artifacts, MAX_ARTIFACT, MAX_EXPANDED, MAX_FILES
 ARTIFACTS = Artifacts()
 CAPTURE_LOCK = threading.Lock()
@@ -134,7 +134,6 @@ def capture_screen(monitor_idx: int = 1, max_width: int = 0, quality: int = 85):
             mime = "image/png"
             img_bytes = mss.tools.to_png(shot.rgb, shot.size)
 
-        b64 = base64.b64encode(img_bytes).decode("ascii")
         return {
             "ok": True,
             "monitor": idx,
@@ -303,10 +302,32 @@ def execute_action(act: dict):
         payload = json.dumps(act.get('data'), ensure_ascii=False, indent=2).encode('utf-8')
         if len(payload) > 2 * 1024 * 1024:
             raise ValueError('Result archive input exceeds 2 MiB')
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
-            zf.writestr('results.json', payload)
-        return {'ok': True, **ARTIFACTS.put(buf.getvalue(), 'browser-results.zip', 'application/zip')}
+        return {'ok': True, **ARTIFACTS.put(payload, 'browser-results.json', 'application/json')}
+    if kind == "send_file":
+        p = pathlib.Path(str(act.get("path", "")))
+        if not p.exists() or not p.is_file():
+            return {"ok": False, "error": f"File not found: {p}"}
+        data = p.read_bytes()
+        mime_map = {
+            ".py": "text/plain",
+            ".js": "text/plain",
+            ".mjs": "text/plain",
+            ".ts": "text/plain",
+            ".json": "application/json",
+            ".html": "text/plain",
+            ".css": "text/plain",
+            ".md": "text/plain",
+            ".txt": "text/plain",
+            ".log": "text/plain",
+            ".csv": "text/csv",
+        }
+        mime = str(act.get("mime") or mime_map.get(p.suffix.lower(), "application/octet-stream"))
+        return {
+            "ok": True,
+            "path": str(p.resolve()),
+            "bytes": len(data),
+            **ARTIFACTS.put(data, p.name, mime),
+        }
     if kind == "exec_zip":
         return execute_zip(act)
     if kind == "powershell":
@@ -413,6 +434,25 @@ def execute_action(act: dict):
             creationflags=flags,
         )
         return {"ok": True, "launched": str(script)}
+    if kind == "schedule_hot_swap":
+        import urllib.request
+        from auth import credentials
+        st = json.loads((BASE_DIR / "bridge_v5_state.json").read_text(encoding="utf-8"))
+        port = int(st.get("port") or 19074)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/hot-swap?whenIdle=1",
+            data=b"{}",
+            method="POST",
+            headers={
+                "Authorization": "Bearer " + credentials()["token"],
+                "Content-Type": "application/json",
+                "X-GNFL-Client": "ext-v5",
+                "X-GNFL-Owner": "worker-self-swap",
+            },
+        )
+        with opener.open(req, timeout=5) as r:
+            return json.loads(r.read().decode("utf-8", errors="replace"))
     return {"ok": False, "error": f"Unknown action: {kind}"}
 
 if __name__ == "__main__":

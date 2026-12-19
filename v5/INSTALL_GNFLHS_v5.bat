@@ -1,14 +1,14 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
-title GNFLHS Bridge v5.1.0 Installer
+title GNFLHS Bridge v5.2.0 Installer
 pushd "%~dp0" || exit /b 1
 set "ROOT=%CD%"
 set "PYEXE="
 set "PYARGS="
 set "ERRORMSG="
 echo ============================================================
-echo         GNFLHS Bridge v5.1.0 자동 설치 프로그램
+echo         GNFLHS Bridge v5.2.0 자동 설치 프로그램
 echo ============================================================
 echo.
 echo 설치 위치: "%CD%"

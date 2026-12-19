@@ -3,14 +3,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac, secrets
 from urllib.parse import urlsplit
 from auth import credentials, allowed_origins
-from protocol import MAX_BODY
+from protocol import MAX_BODY, atomic_write
 TOKEN = credentials()["token"]
 WORKER_TOKEN = secrets.token_urlsafe(48)
 
 HOST = "127.0.0.1"
 PORT_START, PORT_END = 19074, 19099
 SERVICE_ID = "gnflhs-bridge-v5"
-SUPERVISOR_VERSION = "5.1.0"
+SUPERVISOR_VERSION = "5.2.0"
 MUTEX_NAME = "Global\\GNFLHS_Bridge_v5_Supervisor"
 BASE_DIR = pathlib.Path(__file__).resolve().parent
 WORKER_PATH, LKG_PATH = BASE_DIR / "worker.py", BASE_DIR / "lkg" / "worker.py"
@@ -64,9 +64,7 @@ def write_state():
         "updatedAt": time.time(),
     }
     try:
-        tmp = STATE_PATH.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(STATE_PATH)
+        atomic_write(STATE_PATH, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
     except Exception as e:
         log_line(f"[supervisor] write_state error: {e}")
 
@@ -101,6 +99,7 @@ class BlueGreenManager:
         self.active_port = None
         self.active_slot = "none"
         self.active_version = SUPERVISOR_VERSION
+        self._swap_scheduled = False
 
     def _health_check(self, port: int, timeout: float = 1.5):
         try:
@@ -212,6 +211,36 @@ class BlueGreenManager:
         if dead:
             self.start_or_swap(allow_lkg_fallback=True)
 
+    def schedule_swap_when_idle(self, timeout_sec: float = 60.0):
+        with self.lock:
+            if self._swap_scheduled:
+                return {"ok": True, "scheduled": True, "alreadyScheduled": True}
+            self._swap_scheduled = True
+        def _wait_and_swap():
+            try:
+                deadline = time.time() + max(5.0, float(timeout_sec))
+                while time.time() < deadline and not STOPPING:
+                    with self.lock:
+                        proc = self.active_proc
+                        port = self.active_port
+                    if not proc or proc.poll() is not None or not port:
+                        break
+                    healthy, status = self._health_check(port, timeout=1.5)
+                    if healthy and status and status.get("pendingJobs", 0) == 0:
+                        try:
+                            self.start_or_swap()
+                            log_line("[supervisor] deferred idle hot-swap completed")
+                        except Exception as e:
+                            log_line(f"[supervisor] deferred idle hot-swap failed: {e}")
+                        return
+                    time.sleep(0.5)
+                log_line("[supervisor] deferred idle hot-swap timed out waiting for idle worker")
+            finally:
+                with self.lock:
+                    self._swap_scheduled = False
+        threading.Thread(target=_wait_and_swap, daemon=True).start()
+        return {"ok": True, "scheduled": True, "message": "Swap scheduled for when worker becomes idle"}
+
     def stop_all(self):
         if self.active_proc and self.active_proc.poll() is None:
             self._kill_now(self.active_proc)
@@ -274,13 +303,24 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
     def forward(self, body=None):
         try:
-            # Serializes submissions against swaps; requests themselves are short.
-            with MANAGER.lock:
-                if STOPPING or not MANAGER.active_proc or MANAGER.active_proc.poll() is not None:
-                    return self.send(503, {'ok': False, 'error': 'Worker restarting; query the same job ID'})
-                req = urllib.request.Request(f'http://127.0.0.1:{MANAGER.active_port}{self.path}', data=body,
-                    headers={'Authorization': 'Bearer ' + WORKER_TOKEN, 'Content-Type': 'application/json',
-                             'X-GNFL-Owner': self.headers.get('X-GNFL-Owner', '')})
+            headers = {'Authorization': 'Bearer ' + WORKER_TOKEN, 'Content-Type': 'application/json',
+                       'X-GNFL-Owner': self.headers.get('X-GNFL-Owner', '')}
+            if body is not None:
+                # Serialize job submissions against swaps; POST /jobs is a fast SQLite insert.
+                with MANAGER.lock:
+                    if STOPPING or not MANAGER.active_proc or MANAGER.active_proc.poll() is not None:
+                        return self.send(503, {'ok': False, 'error': 'Worker restarting; query the same job ID'})
+                    req = urllib.request.Request(f'http://127.0.0.1:{MANAGER.active_port}{self.path}', data=body, headers=headers)
+                    with LOCAL_OPENER.open(req, timeout=10) as r:
+                        data = r.read()
+                        code = r.status
+            else:
+                # Read-only GET requests (status/jobs/artifacts) release lock before HTTP I/O.
+                with MANAGER.lock:
+                    if STOPPING or not MANAGER.active_proc or MANAGER.active_proc.poll() is not None:
+                        return self.send(503, {'ok': False, 'error': 'Worker restarting; query the same job ID'})
+                    port = MANAGER.active_port
+                req = urllib.request.Request(f'http://127.0.0.1:{port}{self.path}', headers=headers)
                 with LOCAL_OPENER.open(req, timeout=10) as r:
                     data = r.read()
                     code = r.status
@@ -302,15 +342,17 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 'workerPid': MANAGER.active_proc.pid if MANAGER.active_proc else None,
                 'slot': MANAGER.active_slot, 'activeTask': (status or {}).get('activeTask'),
                 'pendingJobs': (status or {}).get('pendingJobs', 0)})
-        if self.path == '/capture-pending' or urlsplit(self.path).path.startswith(('/jobs/', '/artifacts/')):
+        if self.path == '/capture-pending' or urlsplit(self.path).path.startswith(('/jobs/', '/artifacts/', '/artifact-path/')):
             return self.forward()
         self.send(404, {'ok': False, 'error': 'Not found'})
 
     def do_POST(self):
         if not self.permitted():
             return self.send(403, {'ok': False, 'error': 'Pairing required'})
-        if self.path == '/hot-swap':
+        if urlsplit(self.path).path == '/hot-swap':
             try:
+                if 'whenIdle=1' in self.path:
+                    return self.send(200, MANAGER.schedule_swap_when_idle())
                 return self.send(200, MANAGER.start_or_swap())
             except Exception as e:
                 return self.send(409, {'ok': False, 'error': str(e)})

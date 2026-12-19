@@ -67,6 +67,34 @@ class Artifacts:
         return dict(ok=True, **meta, offset=offset, nextOffset=offset + len(data),
                     done=offset + len(data) == meta['bytes'], data=base64.b64encode(data).decode('ascii'))
 
+    def prune(self, max_age_sec=86400, max_items=300):
+        now = time.time()
+        removed = 0
+        try:
+            metas = sorted(self.root.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True)
+            for idx, mp in enumerate(metas):
+                try:
+                    age = now - mp.stat().st_mtime
+                    if age > max_age_sec or idx >= max_items:
+                        aid = mp.stem
+                        mp.unlink(missing_ok=True)
+                        (self.root / (aid + '.bin')).unlink(missing_ok=True)
+                        removed += 1
+                except OSError:
+                    pass
+            staged = self.root / 'staged'
+            if staged.is_dir():
+                for sp in staged.iterdir():
+                    try:
+                        if sp.is_file() and (now - sp.stat().st_mtime) > max_age_sec:
+                            sp.unlink(missing_ok=True)
+                            removed += 1
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        return removed
+
 
 def walk_artifacts(value):
     if isinstance(value, dict):

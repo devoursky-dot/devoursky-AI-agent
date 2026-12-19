@@ -626,7 +626,7 @@
     let jsonStr = JSON.stringify(compacted) || "{}";
     if (jsonStr.length > 14000) {
       jsonStr = JSON.stringify({ ok: safeRes.ok, batchId: safeRes.batchId, executed: safeRes.executed,
-        truncated: true, note: '전체 결과는 확장프로그램에 보관됩니다. 큰 로컬 출력은 결과 ZIP으로 첨부됩니다.',
+        truncated: true, note: '전체 결과는 확장프로그램에 보관됩니다. 큰 출력은 단일 파일로 첨부됩니다.',
         results: (safeRes.results || []).map(r => ({ step: r.step, action: r.action, ok: r.ok, error: String(r.result?.error || '').slice(0, 200) })) });
     }
     return `[Browser Agent v${AGENT_VERSION} 실행 결과] ${jsonStr}`;
@@ -641,7 +641,7 @@
     if (len === 0) throw new Error("이미지 데이터가 0바이트입니다.");
     const bytes = new Uint8Array(len);
     for (let i = 0; i < len; i++) bytes[i] = binStr.charCodeAt(i);
-    const ext = mime.includes("jpeg") || mime.includes("jpg") ? "jpg" : mime.includes("webp") ? "webp" : mime === "application/zip" ? "zip" : mime === "application/json" ? "json" : "png";
+    const ext = mime.includes("jpeg") || mime.includes("jpg") ? "jpg" : mime.includes("webp") ? "webp" : mime === "application/zip" ? "zip" : mime === "application/json" ? "json" : mime === "text/csv" ? "csv" : mime.startsWith("text/") ? "txt" : "png";
     return new File([bytes], `${String(baseName).replace(/\.[^.]+$/, "")}_${Date.now()}.${ext}`, { type: mime });
   }
 
@@ -1050,7 +1050,7 @@
         if (!findExecPayloadInResponse(cb, [cb])) return "exec JSON 문법 오류";
       }
     }
-    if (text.includes('"mode"') && text.includes('"exec"') && !findExecPayloadInResponse(text, codeBlocks)) {
+    if (/\{\s*"mode"\s*:\s*"exec"/.test(text) && !findExecPayloadInResponse(text, codeBlocks)) {
       return "exec JSON 문법 오류";
     }
     if (wasPrecededByExecResult()) return null;
@@ -1405,7 +1405,7 @@
           try {
             if (!isContextValid()) return;
             logBg("error", `헛소리 감지(${reason}) -> 자동 교정 전송`);
-            await sendToPrompt(window.GNFL_V5_CORRECTION(reason), { allowSelfHeal: true });
+            await sendToPrompt(window.GNFL_V5_CORRECTION(reason));
           } catch {}
           finally {
             isRunning = false;
@@ -1602,7 +1602,7 @@
         remindBtn.textContent = "전송중";
         const prevArmed = conversationArmed;
         conversationArmed = true;
-        const res = await sendToPrompt(manualText, { allowSelfHeal: true });
+        const res = await sendToPrompt(manualText);
         if (res?.ok) {
           logBg("ok", `${source} 매뉴얼 주입 완료`);
         } else {
@@ -1778,11 +1778,9 @@
         if (hudEl) {
           const bodyEl = hudEl.querySelector("#gnfl-hud-body");
           const toggleBtn = hudEl.querySelector("#gnfl-hud-toggle");
-          const clearBtn = hudEl.querySelector("#gnfl-hud-clear");
           if (bodyEl) bodyEl.style.display = hudCollapsed ? "none" : "block";
-          hudEl.style.width = hudCollapsed ? "195px" : "230px";
+          hudEl.style.width = hudCollapsed ? "205px" : "235px";
           if (toggleBtn) toggleBtn.textContent = hudCollapsed ? "□" : "－";
-          if (clearBtn) clearBtn.style.display = hudCollapsed ? "none" : "inline-block";
         }
       }
       if (ch.v5HudPos && ch.v5HudPos.newValue && hudEl && !hudDragging) {

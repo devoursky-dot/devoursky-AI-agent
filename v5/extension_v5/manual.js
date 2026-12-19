@@ -10,12 +10,20 @@
 
 로컬 액션:
 - powershell: command, timeout(1~120초)
-- read_file / file_exists / list_dir: path
+- read_file: path (최대 50,000자; 긴 소스 파일 전체를 읽을 때는 send_file 사용)
+- file_exists / list_dir: path
 - write_file: path, content, append(기본 false)
-- patch_file: path, patches:[{old,new,count:1}]
+- patch_file: path, patches:[{old,new,count:1}] (기존 파일 수정 시 우선 사용, old는 원문과 정확히 일치해야 함)
+- send_file: path, mime(선택) — 로컬 파일을 단일 파일로 직접 첨부 (한 배치에 7~8개 이내 분할 권장)
+- pack_zip: paths:[파일 또는 폴더 경로], zipName
 - list_monitors
 - capture_screen: monitor(1=첫 모니터,0=전체), maxWidth, quality
-- pack_zip: paths:[파일 또는 폴더 경로], zipName
+- schedule_hot_swap — 현재 작업 완료 후 유휴 상태에서 워커 자동 교체
+
+브릿지/확장 자체 수정 및 반영 규칙:
+- worker.py, runtime.py, protocol.py 수정 시: py_compile 문법 검증 및 lkg\\worker.py 동기화 후 schedule_hot_swap으로 자동 반영합니다.
+- supervisor.py 수정 시: 사용자에게 외부 PowerShell에서 doctor_host.py --cmd heal 실행을 안내합니다.
+- extension_v5 파일 수정 시: 사용자에게 chrome://extensions 새로고침 및 AI 탭 새로고침(F5)을 안내합니다.
 
 ZIP 명령 처리:
 exec_zip 액션은 로컬에 이미 존재하는 ZIP을 SHA-256 확인 후 처리합니다.
@@ -44,7 +52,7 @@ Gemini, ChatGPT, Claude의 각 탭·대화는 별도 작업 ID와 결과를 사�
 워커 중단 후 결과가 불확실한 작업은 자동 반복하지 않습니다.
 파일/화면 첨부는 실제 업로드 미리보기와 체크섬을 확인하고 원래 대화에만 보냅니다.
 입력 중인 초안이 있거나 대화가 바뀌면 결과를 보관합니다. 사이드패널의 결과 재전송을 사용하세요.
-대용량 결과는 잘린 JSON 대신 요약 및 결과 ZIP으로 전달됩니다.
+대용량 결과는 잘린 JSON 대신 요약 및 단일 파일(stdout.txt, 원본 파일명, full-results.json, browser-results.json 등)로 전달됩니다.
 이 매뉴얼을 이해했다면 "v${VER} 브릿지 준비 완료"라고만 답하세요.`;
   Object.defineProperty(window, 'GNFL_V5_MANUAL', { get: window.GNFL_V5_GET_MANUAL, configurable: true });
   window.GNFL_V5_CORRECTION = reason => `[v${VER} 프로토콜 확인] ${reason}. 실행이 필요한 사용자 요청일 때만 유효한 JSON 명령을 작성하고, 결과를 받기 전 실행 완료를 주장하지 마세요.`;

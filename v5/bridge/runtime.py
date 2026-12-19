@@ -3,6 +3,7 @@ import hmac
 import io
 import json
 import os
+import re
 import threading
 import time
 import zipfile
@@ -18,9 +19,14 @@ def serve(execute_action, active_task, set_task):
     jobs = Jobs()
     artifacts = Artifacts()
     jobs.recover()
+    artifacts.prune()
 
     def runner():
+        last_prune = time.time()
         while True:
+            if time.time() - last_prune > 3600:
+                artifacts.prune()
+                last_prune = time.time()
             job = jobs.claim()
             if not job:
                 time.sleep(.1)
@@ -38,7 +44,7 @@ def serve(execute_action, active_task, set_task):
                     if not result.get('ok'):
                         break
                 result = {'ok': len(results) == len(actions) and all(r['ok'] for r in results),
-                          'batchId': job['id'], 'agentVersion': '5.1.0', 'batchCount': len(actions),
+                          'batchId': job['id'], 'agentVersion': '5.2.0', 'batchCount': len(actions),
                           'executed': len(results), 'results': results}
                 full = json.dumps(result, ensure_ascii=False).encode('utf-8')
                 def needs_archive(value):
@@ -47,13 +53,26 @@ def serve(execute_action, active_task, set_task):
                     if isinstance(value, dict): return any(needs_archive(v) for v in value.values())
                     return False
                 if len(full) > 12000 or needs_archive(result):
-                    buf = io.BytesIO()
-                    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
-                        zf.writestr('results.json', full)
-                    archive = artifacts.put(buf.getvalue(), 'full-results.zip', 'application/zip')
-                    # Keep valid JSON and metadata; the full result is downloadable.
+                    single_text = None
+                    single_name = 'full-results.json'
+                    single_mime = 'application/json'
+                    if len(results) == 1 and results[0].get('ok') and results[0].get('action') in ('read_file', 'powershell'):
+                        r0 = results[0].get('result') or {}
+                        if results[0]['action'] == 'read_file' and isinstance(r0.get('content'), str):
+                            src_path = str(actions[0].get('path') or 'file.txt')
+                            single_name = src_path.replace('/', '\\').split('\\')[-1] or 'file.txt'
+                            single_text = r0['content'].encode('utf-8')
+                            single_mime = 'text/plain'
+                        elif results[0]['action'] == 'powershell' and isinstance(r0.get('stdout'), str) and r0['stdout']:
+                            single_name = 'stdout.txt'
+                            single_text = r0['stdout'].encode('utf-8')
+                            single_mime = 'text/plain'
+                    if single_text is not None:
+                        archive = artifacts.put(single_text, single_name, single_mime)
+                    else:
+                        archive = artifacts.put(full, single_name, single_mime)
                     result = {**result, 'results': [{'step': r['step'], 'action': r['action'], 'ok': r['ok'],
-                              'result': {'ok': r['ok'], 'summary': 'Full output is in results.json in the attached ZIP'}} for r in results],
+                              'result': {'ok': r['ok'], 'summary': f'Full output is attached as single file ({archive["fileName"]})'}} for r in results],
                               'resultArchive': archive,
                               'outputArtifacts': [{k: r['result'][k] for k in ('artifactId','fileName','mime','bytes','sha256')}
                                                   for r in results if r.get('result', {}).get('artifactId')]}
@@ -90,7 +109,7 @@ def serve(execute_action, active_task, set_task):
             owner = self.headers.get('X-GNFL-Owner', '')
             try:
                 if u.path == '/health':
-                    return self.send(200, {'ok': True, 'version': '5.1.0', 'protocol': 1, 'pid': os.getpid(),
+                    return self.send(200, {'ok': True, 'version': '5.2.0', 'protocol': 1, 'pid': os.getpid(),
                                            'pendingJobs': jobs.pending(), 'activeTask': active_task()})
                 if u.path == '/capture-pending':
                     return self.send(200, {'ok': True, 'hasCapture': bool(execute_action({'action': 'poll_capture'}).get('hasCapture'))})
@@ -138,5 +157,5 @@ def serve(execute_action, active_task, set_task):
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     server.daemon_threads = True
     threading.Thread(target=runner, daemon=True).start()
-    print(json.dumps({'ready': True, 'port': server.server_address[1], 'version': '5.1.0', 'pid': os.getpid()}), flush=True)
+    print(json.dumps({'ready': True, 'port': server.server_address[1], 'version': '5.2.0', 'pid': os.getpid()}), flush=True)
     server.serve_forever()

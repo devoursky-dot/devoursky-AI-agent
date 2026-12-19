@@ -182,12 +182,16 @@ def kill_pid(pid: int):
                          encoding='utf-8', errors='replace', timeout=5, creationflags=0x08000000)
     try:
         record = json.loads(chk.stdout)
+        if isinstance(record, list):
+            record = record[0] if record else {}
+        if not isinstance(record, dict):
+            return
         line = str(record.get('CommandLine') or '').lower().replace('/', chr(92))
         allowed = [str(p.resolve()).lower() for p in (SUPERVISOR_PATH, WORKER_PATH, LKG_PATH)]
         if int(record.get('ProcessId', 0)) != int(pid) or not any(('"' + p + '"') in line or (' ' + p + ' ') in (line + ' ') for p in allowed):
             return
         subprocess.run(['taskkill', '/F', '/PID', str(int(pid))], capture_output=True, timeout=5, creationflags=0x08000000)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, AttributeError):
         return
 
 
